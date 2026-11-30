@@ -1,4 +1,4 @@
-# Генератор WireMock-моков из OpenAPI/Swagger
+¹# Генератор WireMock-моков из OpenAPI/Swagger
 
 Скрипт читает `schema.yaml` и генерирует stub-файлы для WireMock: папки `mappings/` и `__files/`.  
 При повторном запуске работает инкрементально — добавляет новые эндпоинты, обновляет изменившиеся, удаляет удалённые.
@@ -97,6 +97,23 @@ node wiremock/generate-wiremock.js . ./wiremock-output
 
 
 //
+
+const lazyView = <T extends { View: ElementType }>(
+  loader: () => Promise<T>
+) => ({
+  View: lazy(() =>
+    loader()
+      .then((m) => ({
+        default: m.View as ComponentType<ComponentProps<T['View']>>,
+      }))
+      .catch(() => ({
+        default: ChunkLoadFallback as unknown as ComponentType<
+          ComponentProps<T['View']>
+        >,
+      }))
+  ),
+});
+
 
 const ChunkLoadFallback = () => (
   <div style={{ padding: '24px', textAlign: 'center' }}>
