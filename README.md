@@ -1,4 +1,4 @@
-¹# Генератор WireMock-моков из OpenAPI/Swagger
+⁸¹# Генератор WireMock-моков из OpenAPI/Swagger
 
 Скрипт читает `schema.yaml` и генерирует stub-файлы для WireMock: папки `mappings/` и `__files/`.  
 При повторном запуске работает инкрементально — добавляет новые эндпоинты, обновляет изменившиеся, удаляет удалённые.
@@ -94,6 +94,28 @@ node wiremock/generate-wiremock.js . ./wiremock-output
 | В схеме появился новый эндпоинт | Добавляется новый маппинг |
 | Эндпоинт изменился (статус, тело ответа) | Маппинг перезаписывается |
 | Эндпоинт удалён из схемы | Маппинг и файл тела удаляются |
+
+//
+
+import type {
+  ComponentProps,
+  ComponentType,
+  ElementType,
+  LazyExoticComponent,
+} from 'react';
+
+export type ViewModule = {
+  View: ElementType;
+};
+
+export type ViewComponent<T extends ViewModule> = ComponentType<
+  ComponentProps<T['View']>
+>;
+
+export type LazyViewResult<T extends ViewModule> = {
+  View: LazyExoticComponent<ViewComponent<T>>;
+};
+
 
 //
 /* eslint-disable import/no-internal-modules -- Точечные динамические импорты нужны для code splitting (нарезки на отдельные чанки), чтобы бандлер не склеивал все страницы слайса через общий index.ts */
