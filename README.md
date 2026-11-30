@@ -97,6 +97,278 @@ node wiremock/generate-wiremock.js . ./wiremock-output
 
 
 //
+import type { ComponentProps, ComponentType, ElementType } from 'react';
+import React, { lazy } from 'react';
+
+import * as S from '../styled';
+
+const ChunkLoadFallback = () => (
+  <S.TaskHeader>
+    Не удалось загрузить раздел. Возможно, вышло обновление приложения
+  </S.TaskHeader>
+);
+
+const lazyView = <T extends { View: ElementType }>(
+  loader: () => Promise<T>
+) => ({
+  View: lazy(() =>
+    loader()
+      .then((m) => ({
+        default: m.View as ComponentType<ComponentProps<T['View']>>,
+      }))
+      .catch(() => ({
+        default: ChunkLoadFallback as unknown as ComponentType<
+          ComponentProps<T['View']>
+        >,
+      }))
+  ),
+});
+
+// — Retail Loan Product —
+export const RetailLoanProductSuspensiveConditionsAndRateProfileAdjustmentPage =
+  lazyView(() =>
+    import(
+      '~/pages/retail-loan-product/operations/suspensive-conditions-and-rate-profile-adjustment'
+    ).then(
+      (m) => m.RetailLoanProductSuspensiveConditionsAndRateProfileAdjustmentPage
+    )
+  );
+
+export const NewRetailLoanProductSuspensiveConditionsAndRateProfileAdjustmentPage =
+  lazyView(() =>
+    import(
+      '~/pages/retail-loan-product/operations/new-suspensive-conditions-and-rate-profile-adjustment'
+    ).then(
+      (m) =>
+        m.NewRetailLoanProductSuspensiveConditionsAndRateProfileAdjustmentPage
+    )
+  );
+
+export const RetailLoanProductPaymentScheduleModelingPage = lazyView(() =>
+  import(
+    '~/pages/retail-loan-product/operations/payment-schedule-modeling'
+  ).then((m) => m.RetailLoanProductPaymentScheduleModelingPage)
+);
+
+export const DebtsRepaymentPage = lazyView(() =>
+  import('~/pages/retail-loan-product/operations/debts-repayment').then(
+    (m) => m.DebtsRepaymentPage
+  )
+);
+
+export const EarlyRepaymentPage = lazyView(() =>
+  import('~/pages/retail-loan-product/operations/early-repayment').then(
+    (m) => m.EarlyRepaymentPage
+  )
+);
+
+export const MskOskRepaymentPage = lazyView(() =>
+  import('~/pages/retail-loan-product/operations/msk-osk-repayment').then(
+    (m) => m.MskOskRepaymentPage
+  )
+);
+
+export const RetailLoanProductDepreciationRecoveryPage = lazyView(() =>
+  import('~/pages/retail-loan-product/operations/depreciation-recovery').then(
+    (m) => m.RetailLoanProductDepreciationRecoveryPage
+  )
+);
+
+export const RetailLoanProductInsuranceAccountingCompensationPage = lazyView(
+  () =>
+    import(
+      '~/pages/retail-loan-product/operations/insurance-accounting-compensation'
+    ).then((m) => m.RetailLoanProductInsuranceAccountingCompensationPage)
+);
+
+export const RetailLoanProductPenaltiesInterestRateAdjustmentPage = lazyView(
+  () =>
+    import(
+      '~/pages/retail-loan-product/operations/penalties-interest-rate-adjustment'
+    ).then((m) => m.RetailLoanProductPenaltiesInterestRateAdjustmentPage)
+);
+
+export const ExternalPaymentsRefundFrom47422AccountPage = lazyView(() =>
+  import(
+    '~/pages/retail-loan-product/operations/external-payments-refund-from-47422-account'
+  ).then((m) => m.ExternalPaymentsRefundFrom47422AccountPage)
+);
+
+export const RetailLoanProductPaymentDatePeriodChangingPage = lazyView(() =>
+  import(
+    '~/pages/retail-loan-product/operations/payment-date-period-changing'
+  ).then((m) => m.RetailLoanProductPaymentDatePeriodChangingPage)
+);
+
+export const RetailLoanProductCourtAndClaimsPaymentsPage = lazyView(() =>
+  import(
+    '~/pages/retail-loan-product/operations/court-and-claims-payments'
+  ).then((m) => m.RetailLoanProductCourtAndClaimsPaymentsPage)
+);
+
+export const InterestAndMainDebtToPostponedTransfer = lazyView(() =>
+  import(
+    '~/pages/retail-loan-product/operations/interest-and-main-debt-to-postponed-transfer'
+  ).then((m) => m.InterestAndMainDebtToPostponedTransfer)
+);
+
+export const DeferredInterestAccounting = lazyView(() =>
+  import(
+    '~/pages/retail-loan-product/operations/deferred-interest-accounting'
+  ).then((m) => m.DeferredInterestAccounting)
+);
+
+export const DebtEmulationPage = lazyView(() =>
+  import('~/pages/retail-loan-product/operations/debt-emulation').then(
+    (m) => m.DebtEmulationPage
+  )
+);
+
+export const ExternalRefinancingRepaymentAdjustmentPage = lazyView(() =>
+  import(
+    '~/pages/retail-loan-product/operations/external-refinancing-repayment-adjustment'
+  ).then((m) => m.ExternalRefinancingRepaymentAdjustmentPage)
+);
+
+export const IndividualRatePage = lazyView(() =>
+  import('~/pages/retail-loan-product/individual-rate').then(
+    (m) => m.IndividualRatePage
+  )
+);
+
+export const RetailLoanProductAutoRepaymentIndicatorEditingPage = lazyView(
+  () =>
+    import(
+      '~/pages/retail-loan-product/operations/auto-repayment-indicator-editing'
+    ).then((m) => m.RetailLoanProductAutoRepaymentIndicatorEditingPage)
+);
+
+export const RetailLoanProductPage = lazyView(() =>
+  import('~/pages/retail-loan-product/product').then(
+    (m) => m.RetailLoanProductPage
+  )
+);
+
+export const DeviationsControlPage = lazyView(() =>
+  import('~/pages/retail-loan-product/deviations-control').then(
+    (m) => m.DeviationsControlPage
+  )
+);
+
+export const ReserveDeviationsControlPage = lazyView(() =>
+  import('~/pages/retail-loan-product/deviations-control-reserve').then(
+    (m) => m.ReserveDeviationsControlPage
+  )
+);
+
+// — Retail Escrow Product —
+export const RetailEscrowProductActualOperationsHistoryPage = lazyView(() =>
+  import('~/pages/retail-escrow-product').then(
+    (m) => m.RetailEscrowProductActualOperationsHistoryPage
+  )
+);
+
+export const ExtractResult = lazyView(() =>
+  import('~/pages/retail-escrow-product').then((m) => m.ExtractResult)
+);
+
+export const ExtractResult2225 = lazyView(() =>
+  import('~/pages/retail-escrow-product/extract-result-2225').then(
+    (m) => m.ExtractResult2225
+  )
+);
+
+export const RetailEscrowProductAttributesChangeHistoryPage = lazyView(() =>
+  import('~/pages/retail-escrow-product').then(
+    (m) => m.RetailEscrowProductAttributesChangeHistoryPage
+  )
+);
+
+export const RetailEscrowProductRequestHistoryPage = lazyView(() =>
+  import('~/pages/retail-escrow-product').then(
+    (m) => m.RetailEscrowProductRequestHistoryPage
+  )
+);
+
+export const EscrowHistoryPonzResult = lazyView(() =>
+  import('~/pages/retail-escrow-product/history-ponz-result').then(
+    (m) => m.HistoryPonzResult
+  )
+);
+
+export const RetailEscrowProductPage = lazyView(() =>
+  import('~/pages/retail-escrow-product').then((m) => m.RetailEscrowProductPage)
+);
+
+// — Retail LC Product —
+export const RetailLcProductActualOperationsHistoryPage = lazyView(() =>
+  import('~/pages/retail-lc-product').then(
+    (m) => m.RetailLcProductActualOperationsHistoryPage
+  )
+);
+
+export const RetailLcProductRequestHistoryPage = lazyView(() =>
+  import('~/pages/retail-lc-product').then(
+    (m) => m.RetailLcProductRequestHistoryPage
+  )
+);
+
+export const LcHistoryPonzResult = lazyView(() =>
+  import('~/pages/retail-lc-product/history-ponz-result').then(
+    (m) => m.HistoryPonzResult
+  )
+);
+
+export const RetailLcProductAttributesChangeHistoryPage = lazyView(() =>
+  import('~/pages/retail-lc-product/operations').then(
+    (m) => m.RetailLcProductAttributesChangeHistoryPage
+  )
+);
+
+export const RetailLcProductPage = lazyView(() =>
+  import('~/pages/retail-lc-product').then((m) => m.RetailLcProductPage)
+);
+
+// — Client —
+export const ClientPage = lazyView(() =>
+  import('~/pages/client').then((m) => m.ClientPage)
+);
+
+export const ClientSearchPage = lazyView(() =>
+  import('~/pages/client-search').then((m) => m.ClientSearchPage)
+);
+
+// — DOM RF —
+export const DomRfPage = lazyView(() =>
+  import('~/pages/dom-rf').then((m) => m.DomRfPage)
+);
+
+// — DOPB Task —
+export const DopbTaskPage = lazyView(() =>
+  import('~/pages/dopb-task').then((m) => m.DopbTaskPage)
+);
+
+// — External Payment —
+export const ExternalPaymentRefundByListPage = lazyView(() =>
+  import('~/pages/external-payment').then(
+    (m) => m.ExternalPaymentRefundByListPage
+  )
+);
+
+export const NewExternalPaymentRefundByListPage = lazyView(() =>
+  import('~/pages/external-payment').then(
+    (m) => m.NewExternalPaymentRefundByListPage
+  )
+);
+
+// — CoBorrowers —
+export const CoBorrowersAdjustmentPage = lazyView(() =>
+  import('~/pages/retail-loan-product/operations/co-borrowers-adjustment').then(
+    (m) => m.CoBorrowersAdjustmentPage
+  )
+);
+
+//
 
 const lazyView = <T extends { View: ElementType }>(
   loader: () => Promise<T>
