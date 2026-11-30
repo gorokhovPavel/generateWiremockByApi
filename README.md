@@ -95,6 +95,8 @@ node wiremock/generate-wiremock.js . ./wiremock-output
 | Эндпоинт изменился (статус, тело ответа) | Маппинг перезаписывается |
 | Эндпоинт удалён из схемы | Маппинг и файл тела удаляются |
 
+//
+/* eslint-disable import/no-internal-modules -- Точечные динамические импорты нужны для code splitting (нарезки на отдельные чанки), чтобы бандлер не склеивал все страницы слайса через общий index.ts */
 
 //
 import type { ComponentProps, ComponentType, ElementType } from 'react';
