@@ -97,172 +97,148 @@ node wiremock/generate-wiremock.js . ./wiremock-output
 
 //
 
-/* eslint-disable import/no-internal-modules */
-/* Точечные импорты нужны для нарезки на чанки, чтобы бандлер не склеивал все виджеты операций через общий index.ts */
+Руководство по настройке Storybook 8 на базе Rsbuild / Rspack (с нуля)
 
-import { lazyView } from '~/shared/ui/LazyView';
+Данная инструкция предназначена для развёртывания **Storybook 8** в проекте на базе **`@rsbuild/core@1.1.9`** и **Module Federation** без использования Webpack и без восстановления старой конфигурации из Git.
 
-// — Retail Loan Product Operations —
-export const EarlyRepaymentModal = lazyView(() =>
-  import('~/widgets/retail-loan-product/operations/early-repayment').then(
-    (m) => m.EarlyRepaymentModal
-  )
-);
+---
 
-export const MilitaryMortgageTermAdjustmentDrawer = lazyView(() =>
-  import(
-    '~/widgets/retail-loan-product/operations/military-mortgage-term-adjustment'
-  ).then((m) => m.MilitaryMortgageTermAdjustmentDrawer)
-);
+## 1. Установка зависимостей
 
-export const MsfoSpecificationArrangementDefinitionDrawer = lazyView(() =>
-  import(
-    '~/widgets/retail-loan-product/operations/msfo-specification-arrangement-definition'
-  ).then((m) => m.MsfoSpecificationArrangementDefinitionDrawer)
-);
+Для корректной совместимости с `@rsbuild/core@1.1.9` используется линейка **`storybook-react-rsbuild@1.x`** и **Storybook v8**.
 
-export const NisRatesAdjustmentDrawer = lazyView(() =>
-  import('~/widgets/retail-loan-product/operations/nis-rates-adjustment').then(
-    (m) => m.NisRatesAdjustmentDrawer
-  )
-);
+Выполните в корне проекта:
 
-export const RetailLoanProductAdjustmentOperationsModal = lazyView(() =>
-  import('~/widgets/retail-loan-product/operations/adjustment-operations').then(
-    (m) => m.RetailLoanProductAdjustmentOperationsModal
-  )
-);
+```bash
+npm install -D storybook@^8.6.0 storybook-react-rsbuild@^1.2.0 @storybook/addon-essentials@^8.6.0 @storybook/blocks@^8.6.0
+```
 
-export const RetailLoanProductCallCalculatingDepreciationModal = lazyView(() =>
-  import(
-    '~/widgets/retail-loan-product/operations/call-calculating-depreciation'
-  ).then((m) => m.RetailLoanProductCallCalculatingDepreciationModal)
-);
+> **Примечание для корпоративного контура (Nexus / Artifactory):**
+> Если конкретная минорная версия `8.6.0` или `1.2.0` отсутствует в корпоративном репозитории, установите ближайшую доступную версию из ветки `8.x` (для `storybook` и аддонов) и `1.x` (для `storybook-react-rsbuild`). Не ставьте `storybook-react-rsbuild@2.x` или `3.x`, так как они требуют `@rsbuild/core >= 1.5.0`.
 
-export const RetailLoanProductCloseInstructionModal = lazyView(() =>
-  import('~/widgets/retail-loan-product/operations/close-instruction').then(
-    (m) => m.RetailLoanProductCloseInstructionModal
-  )
-);
+---
 
-export const RetailLoanProductDebtAccountingModal = lazyView(() =>
-  import('~/widgets/retail-loan-product/operations/debt-accounting').then(
-    (m) => m.RetailLoanProductDebtAccountingModal
-  )
-);
+## 2. Создание конфигурации `.storybook/`
 
-export const RetailLoanProductDeviationsReviewModal = lazyView(() =>
-  import('~/widgets/retail-loan-product/operations/deviations-review').then(
-    (m) => m.RetailLoanProductDeviationsReviewModal
-  )
-);
+Создайте в корне проекта папку **`.storybook`** и добавьте в неё два файла: `main.ts` и `preview.tsx`.
 
-export const RetailLoanProductEarlyPaymentHolidaysTerminationModal = lazyView(
-  () =>
-    import(
-      '~/widgets/retail-loan-product/operations/early-payment-holidays-termination'
-    ).then((m) => m.RetailLoanProductEarlyPaymentHolidaysTerminationModal)
-);
+### 2.1. `.storybook/main.ts`
 
-export const RetailLoanProductHolidaysConnectionDrawer = lazyView(() =>
-  import('~/widgets/retail-loan-product/operations/holidays-connection').then(
-    (m) => m.RetailLoanProductHolidaysConnectionDrawer
-  )
-);
+`storybook-react-rsbuild` автоматически подхватывает настройки из вашего `rsbuild.config.ts` (алиас `~`, `styled-components`, переменные окружения `source.define` и т.д.).
 
-export const RetailLoanProductLockFlagChangingModal = lazyView(() =>
-  import('~/widgets/retail-loan-product/operations/lock-flag-changing').then(
-    (m) => m.RetailLoanProductLockFlagChangingModal
-  )
-);
+Чтобы плагин **Module Federation** (`pluginModuleFederation`) из `rsbuild.config.ts` не мешал локальной сборке изолированного Storybook, в хуке `rsbuildFinal` рекомендуется отфильтровать его из списка плагинов:
 
-export const RetailLoanProductManualHolidaysProlongationModal = lazyView(() =>
-  import(
-    '~/widgets/retail-loan-product/operations/manual-holidays-prolongation'
-  ).then((m) => m.RetailLoanProductManualHolidaysProlongationModal)
-);
+```ts
+import type { StorybookConfig } from 'storybook-react-rsbuild';
 
-export const RetailLoanProductMsfoSpecificationArrangementAdjustmentDrawer =
-  lazyView(() =>
-    import(
-      '~/widgets/retail-loan-product/operations/msfo-specification-arrangement-adjustment'
-    ).then((m) => m.RetailLoanProductMsfoSpecificationArrangementAdjustmentDrawer)
-  );
+const config: StorybookConfig = {
+  stories: ['../src/**/*.stories.@(js|jsx|mjs|ts|tsx)'],
+  addons: ['@storybook/addon-essentials'],
+  framework: {
+    name: 'storybook-react-rsbuild',
+    options: {},
+  },
+  rsbuildFinal: (rsbuildConfig) => {
+    // Исключаем плагин Module Federation при запуске Storybook,
+    // чтобы избежать конфликтов инициализации remoteEntry и shared-модулей
+    if (rsbuildConfig.plugins) {
+      rsbuildConfig.plugins = rsbuildConfig.plugins.filter((plugin) => {
+        if (!plugin || typeof plugin !== 'object' || !('name' in plugin)) {
+          return true;
+        }
+        return !String(plugin.name).toLowerCase().includes('federation');
+      });
+    }
 
-export const RetailLoanProductPaymentScheduleRecalculationModal = lazyView(() =>
-  import(
-    '~/widgets/retail-loan-product/operations/payment-schedule-recalculation'
-  ).then((m) => m.RetailLoanProductPaymentScheduleRecalculationModal)
-);
+    return rsbuildConfig;
+  },
+};
 
-export const RetailLoanProductSecurityAgreementOffbalanceClosureModal =
-  lazyView(() =>
-    import(
-      '~/widgets/retail-loan-product/operations/security-agreement-offbalance-closure'
-    ).then((m) => m.RetailLoanProductSecurityAgreementOffbalanceClosureModal)
-  );
+export default config;
+```
 
-export const RetailLoanProductSecurityAgreementOffsystemClosureModal =
-  lazyView(() =>
-    import(
-      '~/widgets/retail-loan-product/operations/security-agreement-offsystem-closure'
-    ).then((m) => m.RetailLoanProductSecurityAgreementOffsystemClosureModal)
-  );
+### 2.2. `.storybook/preview.tsx`
 
-export const RetailLoanProductSecurityAgreementOffsystemRegistrationModal =
-  lazyView(() =>
-    import(
-      '~/widgets/retail-loan-product/operations/security-agreement-offsystem-registration'
-    ).then(
-      (m) => m.RetailLoanProductSecurityAgreementOffsystemRegistrationModal
-    )
-  );
+Подключите глобальный декоратор темы на базе **`@admiral-ds/react-ui`** и локальной константы **`CORP_THEME`** (из `src/app/providers/withTheme/constants.ts`), чтобы все UI-компоненты и `styled-components` отображались идентично основному приложению:
 
-export const RetailLoanProductTakingOverdueDebtModal = lazyView(() =>
-  import('~/widgets/retail-loan-product/operations/taking-overdue-debt').then(
-    (m) => m.RetailLoanProductTakingOverdueDebtModal
-  )
-);
+```tsx
+import type { Preview } from '@storybook/react';
+import React from 'react';
+import { ThemeProvider } from 'styled-components';
+import {
+  LIGHT_THEME as ADMIRAL_LIGHT_THEME,
+  FontsVTBGroup,
+  DropdownProvider,
+  type Theme,
+} from '@admiral-ds/react-ui';
+import { merge } from 'lodash';
 
-export const SecurityAgreementActivationModal = lazyView(() =>
-  import(
-    '~/widgets/retail-loan-product/operations/security-agreement-activation'
-  ).then((m) => m.SecurityAgreementActivationModal)
-);
+import { CORP_THEME } from '../src/app/providers/withTheme/constants';
 
-export const SecurityAgreementAdjustmentDrawer = lazyView(() =>
-  import(
-    '~/widgets/retail-loan-product/operations/security-agreement-adjustment'
-  ).then((m) => m.SecurityAgreementAdjustmentDrawer)
-);
+const storybookTheme = merge({}, CORP_THEME, {
+  ...ADMIRAL_LIGHT_THEME,
+  shape: { borderRadiusKind: 'Border radius 8' },
+} as Theme);
 
-export const SecurityAgreementOffBalanceRegistrationDrawer = lazyView(() =>
-  import(
-    '~/widgets/retail-loan-product/operations/security-agreement-offbalance-registration'
-  ).then((m) => m.SecurityAgreementOffBalanceRegistrationDrawer)
-);
+const preview: Preview = {
+  parameters: {
+    controls: {
+      matchers: {
+        color: /(background|color)$/i,
+        date: /Date$/i,
+      },
+    },
+  },
+  decorators: [
+    (Story) => (
+      <ThemeProvider theme={storybookTheme}>
+        <DropdownProvider>
+          <FontsVTBGroup />
+          <Story />
+        </DropdownProvider>
+      </ThemeProvider>
+    ),
+  ],
+};
 
-export const SecurityAgreementOffBalanceRemovalDrawer = lazyView(() =>
-  import(
-    '~/widgets/retail-loan-product/operations/security-agreement-offbalance-removal'
-  ).then((m) => m.SecurityAgreementOffBalanceRemovalDrawer)
-);
+export default preview;
+```
 
-export const SecurityAgreementPledgeCollateralAdjustmentDrawer = lazyView(() =>
-  import(
-    '~/widgets/retail-loan-product/operations/security-agreement-pledge-collateral-adjustment'
-  ).then((m) => m.SecurityAgreementPledgeCollateralAdjustmentDrawer)
-);
+> **Совет:** Обратите внимание на первый аргумент `{}` в `merge({}, CORP_THEME, ...)`. Передача пустого объекта первым аргументом гарантирует, что исходный объект `CORP_THEME` не будет мутироваться при ререндерах историй.
 
-export const SettlementDepreciationVariancesDrawer = lazyView(() =>
-  import(
-    '~/widgets/retail-loan-product/operations/settlement-depreciation-variances'
-  ).then((m) => m.SettlementDepreciationVariancesDrawer)
-);
+---
 
-export const ArrangementsAdjustmentDrawer = lazyView(() =>
-  import('../../../operations/arrangements-adjustment').then(
-    (m) => m.ArrangementsAdjustmentDrawer
-  )
-);
+## 3. Настройка `package.json` и `tsconfig.json`
 
+### 3.1. Добавление скриптов в `package.json`
+
+Добавьте команды запуска и сборки Storybook в секцию `"scripts"` файла `package.json`:
+
+```json
+{
+  "scripts": {
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build"
+  }
+}
+```
+
+### 3.2. Проверка `tsconfig.json`
+
+Убедитесь, что в `tsconfig.json` в секции `"exclude"` **оставлены** `**/*.stories.tsx` и `**/*.stories.ts`:
+- Это защищает продакшен-сборку (`npm run build`) от лишней проверки сторисов и попадания их в бандл.
+- Сам Storybook при запуске `npm run storybook` использует собственную компиляцию через SWC/Rspack и не зависит от `exclude` в корневом `tsconfig.json`.
+
+---
+
+## 4. Проверка запуска
+
+1. Запустите dev-сервер Storybook:
+   ```bash
+   npm run storybook
+   ```
+2. Дождитесь открытия браузера по адресу `http://localhost:6006` и проверьте отображение существующих историй (например, `src/shared/ui/Layout/ui.stories.tsx`).
+3. При необходимости проверьте статическую сборку Storybook для CI/CD:
+   ```bash
+   npm run build-storybook
+   ```
