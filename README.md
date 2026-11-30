@@ -1,4 +1,4 @@
-⁹⁸i# Генератор WireMock-моков из OpenAPI/Swagger
+# Генератор WireMock-моков из OpenAPI/Swagger
 
 Скрипт читает `schema.yaml` и генерирует stub-файлы для WireMock: папки `mappings/` и `__files/`.  
 При повторном запуске работает инкрементально — добавляет новые эндпоинты, обновляет изменившиеся, удаляет удалённые.
@@ -98,24 +98,29 @@ node wiremock/generate-wiremock.js . ./wiremock-output
 
 //
 
-1. Разбей импорты из ~/pages/retail-loan-product/operations в lazyPages.ts:
-Вместо импорта из общего индекса:
-import('~/pages/retail-loan-product/operations').then((m) => m.CoBorrowersAdjustmentPage)
-укажи прямой путь до конкретной подпапки операции (например, '~/pages/retail-loan-product/operations/co-borrowers-adjustment'). Тогда эти 662 модуля мгновенно рассыплются на 15–20 мелких чанков и уйдут из главного бандла!
-2. Переведи три страницы продуктов в lazyPages.ts:
-RetailLoanProductPage, RetailEscrowProductPage и RetailLcProductPage — они рендерятся только при выборе конкретного продукта в роутере, поэтому им в синхронном каркасе делать нечего.
-Поправь пути для retail-loan-product/operations в lazyPages.ts (чтобы импорт шел из конкретных подпапок, а не из общего index.ts) и переведи три *ProductPage в lazy — присылай скриншот нового анализатора, посмотрим, как сдуется главный чанк!
+const ChunkLoadFallback = () => (
+  <div style={{ padding: '24px', textAlign: 'center' }}>
+    <p>Не удалось загрузить раздел. Возможно, вышло обновление приложения.</p>
+    <button type="button" onClick={() => window.location.reload()}>
+      Обновить страницу
+    </button>
+  </div>
+);
 
-
-
-1. Разбей импорты из ~/pages/retail-loan-product/operations в lazyPages.ts:
-Вместо импорта из общего индекса:
-import('~/pages/retail-loan-product/operations').then((m) => m.CoBorrowersAdjustmentPage)
-укажи прямой путь до конкретной подпапки операции (например, '~/pages/retail-loan-product/operations/co-borrowers-adjustment'). Тогда эти 662 модуля мгновенно рассыплются на 15–20 мелких чанков и уйдут из главного бандла!
-2. Переведи три страницы продуктов в lazyPages.ts:
-RetailLoanProductPage, RetailEscrowProductPage и RetailLcProductPage — они рендерятся только при выборе конкретного продукта в роутере, поэтому им в синхронном каркасе делать нечего.
-Поправь пути для retail-loan-product/operations в lazyPages.ts (чтобы импорт шел из конкретных подпапок, а не из общего index.ts) и переведи три *ProductPage в lazy — присылай скриншот нового анализатора, посмотрим, как сдуется главный чанк!
-
+const lazyView = <T extends { View: ElementType }>(
+  loader: () => Promise<T>
+) =>
+  lazy(() =>
+    loader()
+      .then((m) => ({
+        default: m.View as ComponentType<ComponentProps<T['View']>>,
+      }))
+      .catch(() => ({
+        default: ChunkLoadFallback as unknown as ComponentType<
+          ComponentProps<T['View']>
+        >,
+      }))
+  );
 
  План оптимизации проекта: зачистка зависимостей и уменьшение бандла (Rsbuild)
 
