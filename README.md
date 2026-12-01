@@ -97,10 +97,312 @@ node wiremock/generate-wiremock.js . ./wiremock-output
 
 //
 
-- функциональность "rsbuild.config.ts"
-  - добавлено дробление бандла по стратегии `split-by-module` для production-сборки;
-  - добавлена подмена файлов шрифтов (`ttf`, `otf`, `woff`, `woff2`) на пустой `dataUrl` через `tools.rspack.module.rules` в production-сборке (вместо подключения `@admiral-ds/fonts`);
-  - добавлена поддержка анализатора сборки через переменную окружения `BUNDLE_ANALYZE`;
-  - отключён флаг `eager: true` в `shared`-зависимостях Module Federation и отключена строгая проверка версии (`requiredVersion: false`) для `@vtb-ermo/notifications`;
-  - для `styled-components` в `shared` установлен `singleton: false` во избежание конфликта мажорных версий с хост-приложением;
-  - удалён плагин `pluginNodePolyfill`;
+import { defineConfig, rspack } from '@rsbuild/core';
+import { pluginReact } from '@rsbuild/plugin-react';
+import { pluginSvgr } from '@rsbuild/plugin-svgr';
+import { pluginTypeCheck } from '@rsbuild/plugin-type-check';
+
+import path from 'path';
+import fs from 'fs';
+import pkg from './package.json';
+import featureFlags from './src/shared/lib/featureFlags/config.json';
+import featureFlagsOverride from './src/shared/lib/featureFlags/configOverride.json';
+import federationConfig from './federation.config.json';
+
+// --- Конфигурация окружения ---
+const supportedLocales = ['en-US', 'ru'];
+const isLocalDevEnv = process.env.NODE_ENV === 'development';
+const isMockMode = process.env.MOCK_MODE === 'true';
+const isWiremockMode = process.env.WIREMOCK_MODE === 'true';
+const deps = pkg.dependencies;
+
+// Объединённые флаги функций — используются в приложении через FEATURE_FLAGS
+const mergedFeatureFlags = {
+  ...featureFlags,
+  ...featureFlagsOverride,
+};
+
+// --- Загрузка middleware для мок-сервера ---
+const mockMiddlewaresPath = path.resolve(__dirname, './src/shared/api/mocks/mock-server/middlewares');
+const mockMiddlewares = isMockMode && fs.existsSync(mockMiddlewaresPath) ? require(mockMiddlewaresPath) : {};
+
+const overrideFilePath = path.resolve(
+  __dirname,
+  './src/shared/api/mocks/mock-server/middlewares/_middlewares_override.js'
+);
+const overrideMiddlewares = fs.existsSync(overrideFilePath) ? require(overrideFilePath) : {};
+
+// --- Добавить задержку к middleware (аналог webpack-логики) ---
+const withDelay = (middleware: any, delay = 1000) => {
+  return (req: any, res: any, next: any) => {
+    setTimeout(() => {
+      middleware.middleware(req, res, next);
+    }, delay);
+  };
+};
+
+// --- Middleware для принудительной ошибки (для тестирования) ---
+const forceErrorMiddleware = (req: any, res: any, next: any) => {
+  let hasForceError = false;
+  if (req.body || req.params) {
+    const str = JSON.stringify(req.body || req.params);
+    if (str.indexOf('_force_error_') >= 0) {
+      res.status(400);
+      res.json({
+        code: 'ERROR_FEIGN',
+        description: 'Ошибка при взаимодействии с удаленным сервисом',
+        externalError: {
+          responseCode: '422',
+          message: 'Сообщение об ошибке',
+          generator: 'TEST',
+        },
+      });
+      hasForceError = true;
+    }
+  }
+
+  if (!hasForceError) {
+    next();
+  }
+};
+
+// --- Парсер тела запроса (аналог bodyParser в Express) ---
+const bodyParserMiddleware = (req: any, res: any, next: any) => {
+  if (req.method === 'POST' || req.method === 'PUT') {
+    let body = '';
+    req.on('data', (chunk: any) => {
+      body += chunk.toString();
+    });
+    req.on('end', () => {
+      try {
+        req.body = JSON.parse(body);
+      } catch (e) {
+        req.body = {};
+      }
+      next();
+    });
+  } else {
+    next();
+  }
+};
+
+// --- Основной конфиг Rsbuild ---
+export default defineConfig(({ envMode }) => {
+  const isDevMode = process.env.NODE_ENV === 'development' || envMode === 'development';
+
+  return {
+    // --- Плагины (type-check включён всегда, node_modules исключён из svgr) ---
+    plugins: [
+      pluginTypeCheck({
+        tsCheckerOptions: {
+          typescript: {
+            memoryLimit: 4096,
+          },
+        },
+      }),
+      pluginReact(),
+      pluginSvgr({
+        mixedImport: true,
+        exclude: /node_modules/,
+        svgrOptions: {
+          exportType: 'named',
+          replaceAttrValues: {
+            '#626F84': 'currentColor',
+            '#717681': 'currentColor',
+          },
+        },
+      }),
+    ],
+
+    // --- Настройки сборки ---
+    output: {
+      sourceMap: {
+        js: isDevMode ? 'eval-cheap-source-map' : 'source-map',
+      },
+      distPath: {
+        root: 'build',
+      },
+      assetPrefix: isDevMode ? '/' : 'auto',
+      polyfill: 'usage',
+      filename: {
+        js: `acrp-app-core-ui-${isDevMode ? '[name].js' : '[name].[contenthash].js'}`,
+      },
+    },
+
+    // --- Dev-сервер ---
+    dev: {
+      hmr: true,
+      liveReload: true,
+      client: {
+        overlay: false,
+      },
+      setupMiddlewares: [
+        (middlewares) => {
+          if (!isMockMode) {
+            return;
+          }
+
+          middlewares.unshift(bodyParserMiddleware);
+          middlewares.unshift(withDelay(forceErrorMiddleware));
+
+          Object.keys(mockMiddlewares).forEach((key) => {
+            middlewares.unshift(withDelay(mockMiddlewares[key]));
+          });
+
+          Object.keys(overrideMiddlewares).forEach((key) => {
+            middlewares.unshift(withDelay(overrideMiddlewares[key]));
+          });
+        },
+      ],
+    },
+
+    // --- Инструменты сборки (Rspack, SWC) ---
+    tools: {
+      rspack: {
+        output: {
+          globalObject: 'self',
+        },
+        experiments: {
+          cache: isDevMode,
+        },
+        plugins: isDevMode
+          ? []
+          : [
+              new rspack.BannerPlugin({
+                banner: `/* Версия приложения ${pkg.version} */`,
+                raw: true,
+              }),
+              new rspack.ContextReplacementPlugin(
+                /date-fns[/\\]/,
+                new RegExp(`[/\\\\](${supportedLocales.join('|')})[/\\\\]index\\.js$`)
+              ),
+              new rspack.NormalModuleReplacementPlugin(/^lodash$/, 'lodash-es'),
+              new rspack.NormalModuleReplacementPlugin(/^lodash\/(.*)/, (resource) => {
+                resource.request = resource.request.replace(/^lodash\//, 'lodash-es/');
+              }),
+            ],
+        module: isDevMode
+          ? {}
+          : {
+              rules: [
+                {
+                  test: /\.(ttf|otf|woff|woff2)$/i,
+                  type: 'asset/inline',
+                  generator: {
+                    dataUrl: () => 'data:font/woff2;base64,d09GMgABAAAAAA==',
+                  },
+                },
+              ],
+            },
+      },
+      swc: {
+        jsc: {
+          experimental: {
+            plugins: [
+              [
+                '@swc/plugin-styled-components',
+                {
+                  displayName: true,
+                  fileName: isDevMode,
+                  pure: true,
+                  namespace: 'acrp-app-core-ui',
+                },
+              ],
+              ['@effector/swc-plugin', { addLoc: true, addName: true }],
+            ],
+          },
+        },
+      },
+    },
+
+    // --- Сервер разработки ---
+    server: {
+      port: 3002,
+      strictPort: true,
+      historyApiFallback: true,
+      open: true,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
+        'Access-Control-Allow-Headers': 'X-Requested-With, content-type, Authorization',
+      },
+    },
+
+    // --- HTML-шаблон ---
+    html: {
+      template: './public/index.html',
+      favicon: './public/favicon.ico',
+      title: 'ACRP Core UI',
+    },
+
+    // --- Оптимизация сборки ---
+    performance: {
+      chunkSplit: isDevMode
+        ? {}
+        : {
+            strategy: 'split-by-size',
+            minSize: 50_000,
+          },
+      bundleAnalyze: process.env.BUNDLE_ANALYZE
+        ? {
+            analyzerMode: 'static',
+            openAnalyzer: true,
+          }
+        : { analyzerMode: 'disabled' },
+    },
+
+    // --- Module Federation (только в production) ---
+    moduleFederation: isDevMode
+      ? undefined
+      : {
+          options: {
+            name: federationConfig.name,
+            filename: federationConfig.filename,
+            exposes: federationConfig.exposes,
+            shared: {
+              react: {
+                requiredVersion: deps['react'],
+                singleton: true,
+              },
+              'react-dom': {
+                requiredVersion: deps['react-dom'],
+                singleton: true,
+              },
+              '@vtb-ermo/authorization': {
+                requiredVersion: deps['@vtb-ermo/authorization'],
+                singleton: true,
+              },
+              '@vtb-ermo/notifications': {
+                requiredVersion: false,
+                singleton: true,
+              },
+              'styled-components': {
+                requiredVersion: deps['styled-components'],
+                singleton: false,
+              },
+            },
+          },
+        },
+
+    // --- Источники (source) ---
+    source: {
+      entry: {
+        index: './src/index.js',
+      },
+      define: {
+        PUBLIC_PATH: '""',
+        IS_LOCAL_DEV_ENV: isLocalDevEnv,
+        IS_MOCK_MODE: isMockMode,
+        IS_WIREMOCK_MODE: isWiremockMode,
+        BUILD_VERSION: `'${pkg.name}@${pkg.version}-build.${process.env['BUILD_NUMBER'] || 'unknown'}'`,
+        APP_VERSION: `'${pkg.name}@${pkg.version}'`,
+        FEATURE_FLAGS: JSON.stringify(mergedFeatureFlags),
+      },
+      // --- Алиасы ---
+      alias: {
+        '~': path.resolve(__dirname, 'src'),
+      },
+    },
+  };
+});
+
