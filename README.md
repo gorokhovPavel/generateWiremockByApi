@@ -1,4 +1,4 @@
-⁸¹# Генератор WireMock-моков из OpenAPI/Swagger
+1⁸¹# Генератор WireMock-моков из OpenAPI/Swagger
 
 Скрипт читает `schema.yaml` и генерирует stub-файлы для WireMock: папки `mappings/` и `__files/`.  
 При повторном запуске работает инкрементально — добавляет новые эндпоинты, обновляет изменившиеся, удаляет удалённые.
@@ -97,148 +97,45 @@ node wiremock/generate-wiremock.js . ./wiremock-output
 
 //
 
-Руководство по настройке Storybook 8 на базе Rsbuild / Rspack (с нуля)
+## - 01.12.2026
 
-Данная инструкция предназначена для развёртывания **Storybook 8** в проекте на базе **`@rsbuild/core@1.1.9`** и **Module Federation** без использования Webpack и без восстановления старой конфигурации из Git.
+### Добавлено
+- общее
+  - добавлен компонент `LazyView` (`src/shared/ui/LazyView`) с обработкой ошибок загрузки чанков (`ChunkLoadFallback`);
+  - добавлена ленивая загрузка (`lazyView` + `Suspense`) для страниц админки (`Pages.tsx`) и операций кредитного продукта (`OperationViews.tsx`);
+  - добавлен файл `.browserslistrc` с целевыми версиями современных браузеров (`chrome >= 90`, `edge >= 90`, `firefox >= 90`, `safari >= 15`);
+  - добавлена конфигурация Storybook на базе Rsbuild (`.storybook/main.ts`, `.storybook/preview.tsx`);
+  - добавлены локальные токены корпоративной темы `CORP_THEME` (`src/app/providers/constants.ts`);
+- зависимости:
+  - добавлена библиотека `storybook-react-rsbuild` версии `^1.0.3`;
 
----
+### Изменено
+- общее
+  - в `rsbuild.config.ts` настроено дробление бандла по стратегии `split-by-experience` (`maxSize: 400_000`);
+  - в `rsbuild.config.ts` расширен список `shared`-зависимостей Module Federation (`@admiral-ds/react-ui`, `@admiral-ds/icons`, `@vtb-rtl-acrp/shared`);
+  - в `rsbuild.config.ts` отключено подключение `@admiral-ds/fonts` в production-сборке через `resolve.alias`;
+  - в `rsbuild.config.ts` отключена генерация `sourceMap` в production-режиме (оставлена для `dev`-сборки);
+  - обновлена конфигурация `tsconfig.json` (`target: "es2020"`, `moduleResolution: "bundler"`, `skipLibCheck: true`, исключены моки и сторис);
+  - обновлены скрипты запуска и сборки Storybook в `package.json` (`storybook dev -p 6006`, `storybook build`);
+- зависимости:
+  - обновлена версия библиотеки `@storybook/addon-essentials` до `^8.6.14`;
+  - обновлена версия библиотеки `@storybook/blocks` до `^8.6.14`;
+  - обновлена версия библиотеки `@storybook/react` до `^8.6.19`;
+  - обновлена версия библиотеки `storybook` до `^8.6.19`;
 
-## 1. Установка зависимостей
-
-Для корректной совместимости с `@rsbuild/core@1.1.9` используется линейка **`storybook-react-rsbuild@1.x`** и **Storybook v8**.
-
-Выполните в корне проекта:
-
-```bash
-npm install -D storybook@^8.6.0 storybook-react-rsbuild@^1.2.0 @storybook/addon-essentials@^8.6.0 @storybook/blocks@^8.6.0
-```
-
-> **Примечание для корпоративного контура (Nexus / Artifactory):**
-> Если конкретная минорная версия `8.6.0` или `1.2.0` отсутствует в корпоративном репозитории, установите ближайшую доступную версию из ветки `8.x` (для `storybook` и аддонов) и `1.x` (для `storybook-react-rsbuild`). Не ставьте `storybook-react-rsbuild@2.x` или `3.x`, так как они требуют `@rsbuild/core >= 1.5.0`.
-
----
-
-## 2. Создание конфигурации `.storybook/`
-
-Создайте в корне проекта папку **`.storybook`** и добавьте в неё два файла: `main.ts` и `preview.tsx`.
-
-### 2.1. `.storybook/main.ts`
-
-`storybook-react-rsbuild` автоматически подхватывает настройки из вашего `rsbuild.config.ts` (алиас `~`, `styled-components`, переменные окружения `source.define` и т.д.).
-
-Чтобы плагин **Module Federation** (`pluginModuleFederation`) из `rsbuild.config.ts` не мешал локальной сборке изолированного Storybook, в хуке `rsbuildFinal` рекомендуется отфильтровать его из списка плагинов:
-
-```ts
-import type { StorybookConfig } from 'storybook-react-rsbuild';
-
-const config: StorybookConfig = {
-  stories: ['../src/**/*.stories.@(js|jsx|mjs|ts|tsx)'],
-  addons: ['@storybook/addon-essentials'],
-  framework: {
-    name: 'storybook-react-rsbuild',
-    options: {},
-  },
-  rsbuildFinal: (rsbuildConfig) => {
-    // Исключаем плагин Module Federation при запуске Storybook,
-    // чтобы избежать конфликтов инициализации remoteEntry и shared-модулей
-    if (rsbuildConfig.plugins) {
-      rsbuildConfig.plugins = rsbuildConfig.plugins.filter((plugin) => {
-        if (!plugin || typeof plugin !== 'object' || !('name' in plugin)) {
-          return true;
-        }
-        return !String(plugin.name).toLowerCase().includes('federation');
-      });
-    }
-
-    return rsbuildConfig;
-  },
-};
-
-export default config;
-```
-
-### 2.2. `.storybook/preview.tsx`
-
-Подключите глобальный декоратор темы на базе **`@admiral-ds/react-ui`** и локальной константы **`CORP_THEME`** (из `src/app/providers/withTheme/constants.ts`), чтобы все UI-компоненты и `styled-components` отображались идентично основному приложению:
-
-```tsx
-import type { Preview } from '@storybook/react';
-import React from 'react';
-import { ThemeProvider } from 'styled-components';
-import {
-  LIGHT_THEME as ADMIRAL_LIGHT_THEME,
-  FontsVTBGroup,
-  DropdownProvider,
-  type Theme,
-} from '@admiral-ds/react-ui';
-import { merge } from 'lodash';
-
-import { CORP_THEME } from '../src/app/providers/withTheme/constants';
-
-const storybookTheme = merge({}, CORP_THEME, {
-  ...ADMIRAL_LIGHT_THEME,
-  shape: { borderRadiusKind: 'Border radius 8' },
-} as Theme);
-
-const preview: Preview = {
-  parameters: {
-    controls: {
-      matchers: {
-        color: /(background|color)$/i,
-        date: /Date$/i,
-      },
-    },
-  },
-  decorators: [
-    (Story) => (
-      <ThemeProvider theme={storybookTheme}>
-        <DropdownProvider>
-          <FontsVTBGroup />
-          <Story />
-        </DropdownProvider>
-      </ThemeProvider>
-    ),
-  ],
-};
-
-export default preview;
-```
-
-> **Совет:** Обратите внимание на первый аргумент `{}` в `merge({}, CORP_THEME, ...)`. Передача пустого объекта первым аргументом гарантирует, что исходный объект `CORP_THEME` не будет мутироваться при ререндерах историй.
-
----
-
-## 3. Настройка `package.json` и `tsconfig.json`
-
-### 3.1. Добавление скриптов в `package.json`
-
-Добавьте команды запуска и сборки Storybook в секцию `"scripts"` файла `package.json`:
-
-```json
-{
-  "scripts": {
-    "storybook": "storybook dev -p 6006",
-    "build-storybook": "storybook build"
-  }
-}
-```
-
-### 3.2. Проверка `tsconfig.json`
-
-Убедитесь, что в `tsconfig.json` в секции `"exclude"` **оставлены** `**/*.stories.tsx` и `**/*.stories.ts`:
-- Это защищает продакшен-сборку (`npm run build`) от лишней проверки сторисов и попадания их в бандл.
-- Сам Storybook при запуске `npm run storybook` использует собственную компиляцию через SWC/Rspack и не зависит от `exclude` в корневом `tsconfig.json`.
-
----
-
-## 4. Проверка запуска
-
-1. Запустите dev-сервер Storybook:
-   ```bash
-   npm run storybook
-   ```
-2. Дождитесь открытия браузера по адресу `http://localhost:6006` и проверьте отображение существующих историй (например, `src/shared/ui/Layout/ui.stories.tsx`).
-3. При необходимости проверьте статическую сборку Storybook для CI/CD:
-   ```bash
-   npm run build-storybook
-   ```
+### Удалено
+- общее
+  - удалены устаревшие конфигурации Webpack и Babel (`webpack.config.js`, `babel.config.js`);
+  - удалены устаревшие конфигурации Storybook на базе Webpack 5 (`.storybook/main.js`, `.storybook/preview.js`);
+  - в `rsbuild.config.ts` удалён плагин `pluginNodePolyfill`;
+  - удалено использование устаревшей библиотеки `@openmvtb/react-ui-kit` из `withTheme.tsx` и `declarations.d.ts`;
+- зависимости:
+  - удалена библиотека `@openmvtb/react-ui-kit`;
+  - удалена библиотека `@rsbuild/plugin-node-polyfill`;
+  - удалена библиотека `formik`;
+  - удалена библиотека `yup`;
+  - удалена библиотека `react-virtual`;
+  - удалена библиотека `react-virtualized`;
+  - удалена библиотека `enzyme-adapter-react-17`;
+  - удалены устаревшие пакеты `@babel/*`, `babel-loader`, `babel-plugin-styled-components`, `@svgr/webpack`, `style-loader`, `url-loader`, `webpack`, `webpack-bundle-analyzer`, `webpack-cli`, `webpack-dev-middleware`, `webpack-dev-server`, `webpack-merge`, `webpack-middleware-swagger-faker`;
+  - удалены устаревшие пакеты `@storybook/addon-actions`, `@storybook/addon-links`, `@storybook/addon-storysource`, `@storybook/builder-webpack5`, `@storybook/manager-webpack5`.
