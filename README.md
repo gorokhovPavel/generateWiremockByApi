@@ -96,6 +96,56 @@ node wiremock/generate-wiremock.js . ./wiremock-output
 | Эндпоинт удалён из схемы | Маппинг и файл тела удаляются |
 
 //
+## - 01.12.2026
+
+### Добавлено
+- общее
+  - добавлен компонент `LazyView` (`src/shared/ui/LazyView`) с обработкой ошибок загрузки чанков (`ChunkLoadFallback`);
+  - добавлена ленивая загрузка (`lazyView` + `Suspense`) для страниц админки (`Pages.tsx`) и операций кредитного продукта (`OperationViews.tsx`);
+  - добавлен файл `.browserslistrc` с целевыми версиями современных браузеров (`chrome >= 90`, `edge >= 90`, `firefox >= 90`, `safari >= 15`);
+  - добавлена конфигурация Storybook на базе Rsbuild (`.storybook/main.ts`, `.storybook/preview.tsx`);
+  - добавлены локальные токены корпоративной темы `CORP_THEME` (`src/app/providers/constants.ts`);
+  - в `env.d.ts` добавлены декларации глобальных переменных окружения (`IS_MOCK_MODE`, `IS_WIREMOCK_MODE`, `APP_VERSION`);
+  - в `rsbuild.config.ts` добавлена поддержка анализатора сборки через переменную окружения `BUNDLE_ANALYZE`;
+- зависимости:
+  - добавлена библиотека `storybook-react-rsbuild` версии `^1.0.3`;
+
+### Изменено
+- общее
+  - в `rsbuild.config.ts` настроено дробление бандла по стратегии `split-by-experience` (`maxSize: 400_000`) для production-сборки;
+  - в `rsbuild.config.ts` расширен список `shared`-зависимостей Module Federation (`@admiral-ds/react-ui`, `@admiral-ds/icons`, `@vtb-rtl-acrp/shared`);
+  - в `rsbuild.config.ts` отключено подключение `@admiral-ds/fonts` в production-сборке через `resolve.alias`;
+  - обновлён скрипт `build:analyze` и скрипты запуска/сборки Storybook в `package.json` (`storybook dev -p 6006`, `storybook build`);
+  - обновлена конфигурация `tsconfig.json` (`target: "es2020"`, `moduleResolution: "bundler"`, `skipLibCheck: true`, исключены моки, тесты и сторис);
+- зависимости:
+  - обновлена версия библиотеки `@storybook/addon-essentials` до `^8.6.14`;
+  - обновлена версия библиотеки `@storybook/blocks` до `^8.6.14`;
+  - обновлена версия библиотеки `@storybook/react` до `^8.6.19`;
+  - обновлена версия библиотеки `@storybook/test` до `^8.6.15`;
+  - обновлена версия библиотеки `storybook` до `^8.6.19`;
+
+### Удалено
+- общее
+  - удалены устаревшие конфигурации Webpack и Babel (`webpack.config.js`, `babel.config.js`);
+  - удалены устаревшие конфигурации Storybook на базе Webpack 5 (`.storybook/main.js`, `.storybook/preview.js`);
+  - в `rsbuild.config.ts` удалён плагин `pluginNodePolyfill`;
+  - удалено использование устаревших библиотек `@openvtb/react-ui-kit`, `@openvtb/fonts` и `@openvtb/admiral-icons`;
+- зависимости:
+  - удалена библиотека `@openvtb/admiral-icons`;
+  - удалена библиотека `@openvtb/fonts`;
+  - удалена библиотека `@openvtb/react-ui-kit`;
+  - удалена библиотека `@rsbuild/plugin-node-polyfill`;
+  - удалена библиотека `@wojtekmaj/enzyme-adapter-react-17`;
+  - удалена библиотека `formik`;
+  - удалена библиотека `yup`;
+  - удалена библиотека `react-virtual`;
+  - удалена библиотека `react-virtualized`;
+  - удалена библиотека `source-map-explorer`;
+  - удалены устаревшие пакеты SWC и Babel (`@swc/core`, `@swc/plugin-styled-components`, `@effector/swc-plugin`, `@babel/core`, `@babel/runtime-corejs3`, `@babel/*`, `babel-loader`, `babel-plugin-styled-components`);
+  - удалены устаревшие пакеты Webpack (`webpack`, `webpack-bundle-analyzer`, `webpack-cli`, `webpack-dev-middleware`, `webpack-dev-server`, `webpack-merge`, `webpack-middleware-swagger-faker`, `@svgr/webpack`, `postcss-loader`, `style-loader`, `ts-loader`, `url-loader`);
+  - удалены устаревшие пакеты Storybook (`@storybook/addon-actions`, `@storybook/addon-interactions`, `@storybook/addon-links`, `@storybook/addon-storysource`, `@storybook/builder-webpack5`, `@storybook/manager-webpack5`).
+
+//
 
 # Инструкция: Честный бенчмарк скорости сборки и веса бандла (Windows / PowerShell)
 
