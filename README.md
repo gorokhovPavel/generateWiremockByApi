@@ -1,868 +1,319 @@
-import type { Domain, EventCallable, Store } from 'effector';
-import { createEvent, restore, sample } from 'effector';
-import { isDefined } from '@vtb-rtll-acrp/shared';
-
-import type { RetailLoanProductPaymentScheduleData } from '~/features/retail-loan-product';
-
-import type { InterestRatesTableRow, OperationFormFields } from '../types';
-
-interface Params {
-  domain: Domain;
-  $activeTrancheTabItemId: Store<string>;
-}
-
-interface SyncTabStateParams<T> {
-  domain: Domain;
-  clock: Store<T> | EventCallable<T>;
-  $activeTrancheTabItemId: Store<string>;
-  filter?: (value: T) => boolean;
-}
-
-const createTabRecordSync = <T>({
-  domain,
-  clock,
-  $activeTrancheTabItemId,
-  filter,
-}: SyncTabStateParams<T>) => {
-  const setRecord = createEvent<Record<string, T>>({ domain });
-  const $record = restore(setRecord, {});
-
-  sample({
-    clock,
-    source: {
-      record: $record,
-      activeTabId: $activeTrancheTabItemId,
-    },
-    filter: ({ activeTabId }, value) =>
-      Boolean(activeTabId) && (filter ? filter(value) : true),
-    fn: ({ record, activeTabId }, value) => ({
-      ...record,
-      [activeTabId]: value,
-    }),
-    target: setRecord,
-  });
-
-  return $record;
-};
-
-export const createTranchesStateModel = ({
-  domain,
-  $activeTrancheTabItemId,
-}: Params) => {
-  const syncRatesTrigger = createEvent<InterestRatesTableRow[]>({ domain });
-  const syncFormFieldsTrigger = createEvent<OperationFormFields>({ domain });
-  const syncIgnoreForCalculationTrigger = createEvent<boolean>({ domain });
-  const syncPaymentScheduleTrigger =
-    createEvent<RetailLoanProductPaymentScheduleData | null>({ domain });
-
-  const $ratesByTabId = createTabRecordSync({
-    domain,
-    clock: syncRatesTrigger,
-    $activeTrancheTabItemId,
-    filter: isDefined,
-  });
-
-  const $formFieldsById = createTabRecordSync({
-    domain,
-    clock: syncFormFieldsTrigger,
-    $activeTrancheTabItemId,
-  });
-
-  const $ignoreForCalculationId = createTabRecordSync({
-    domain,
-    clock: syncIgnoreForCalculationTrigger,
-    $activeTrancheTabItemId,
-  });
-
-  const $paymentScheduleDataById = createTabRecordSync({
-    domain,
-    clock: syncPaymentScheduleTrigger,
-    $activeTrancheTabItemId,
-    filter: isDefined,
-  });
-
-  return {
-    $ratesByTabId,
-    $formFieldsById,
-    $ignoreForCalculationId,
-    $paymentScheduleDataById,
-    syncRatesTrigger,
-    syncFormFieldsTrigger,
-    syncIgnoreForCalculationTrigger,
-    syncPaymentScheduleTrigger,
-  };
-};
-
-
-//
-
-import type { Domain, Store } from 'effector';
-import { createEvent, createStore, restore, sample } from 'effector';
-import { not, or } from 'patronum';
-import { isDefined } from '@vtb-rtll-acrp/shared';
-
-import type { DetailDataResponse } from '~/shared/api/types';
-
-import { attachDetailsPlanOperationsForCreditStructureFx } from '../api';
-import { getMappedTrancheTabs } from '../lib';
-import type { ProductWithDetailsAndOperations } from '../types';
-
-interface Params {
-  domain: Domain;
-  $userId: Store<string | null>;
-  $clientId: Store<string | null>;
-  $productDetails: Store<DetailDataResponse | null>;
-  $isGateOpen: Store<boolean>;
-}
-
-export const createTrancheStructureModel = ({
-  domain,
-  $userId,
-  $clientId,
-  $productDetails,
-  $isGateOpen,
-}: Params) => {
-  const setEffectiveTime = createEvent<string | null>({ domain });
-  const $effectiveTime = restore(setEffectiveTime, null);
-
-  const setParentLoanProduct = createEvent<boolean>({ domain });
-  const $isParentLoanProduct = restore(setParentLoanProduct, false);
-
-  const setIsTranche = createEvent<boolean>({ domain });
-  const $isTranche = restore(setIsTranche, false);
-
-  const $isSimpleLoan = or($isTranche, not($isParentLoanProduct));
-
-  const $productWithDetailsAndOperations =
-    createStore<ProductWithDetailsAndOperations | null>(null, { domain });
-
-  const getDetailsPlanOperationsForCreditStructureFx =
-    attachDetailsPlanOperationsForCreditStructureFx({
-      $userId,
-      $clientId,
-    });
-
-  $productWithDetailsAndOperations.on(
-    getDetailsPlanOperationsForCreditStructureFx.doneData,
-    (_, payload) => payload,
-  );
-
-  const $trancheTabs = $productWithDetailsAndOperations.map(
-    getMappedTrancheTabs,
-  );
-
-  const setActiveTrancheTabItemId = createEvent<string>({ domain });
-  const $activeTrancheTabItemId = createStore<string>('', { domain })
-    .on($trancheTabs, (_, payload) => payload[0]?.id ?? '')
-    .on(setActiveTrancheTabItemId, (_, payload) => payload);
-
-  sample({
-    clock: [$isGateOpen, $productDetails],
-    source: {
-      productDetails: $productDetails,
-      isGateOpen: $isGateOpen,
-    },
-    filter: ({ isGateOpen, productDetails }) =>
-      isDefined(productDetails) && isGateOpen,
-    fn: ({ productDetails }) => productDetails,
-    target: getDetailsPlanOperationsForCreditStructureFx,
-  });
-
-  return {
-    $effectiveTime,
-    setEffectiveTime,
-    $isParentLoanProduct,
-    setParentLoanProduct,
-    $isTranche,
-    setIsTranche,
-    $isSimpleLoan,
-    $productWithDetailsAndOperations,
-    getDetailsPlanOperationsForCreditStructureFx,
-    $trancheTabs,
-    $activeTrancheTabItemId,
-    setActiveTrancheTabItemId,
-  };
-};
-
-
-//
-
-import type { Domain } from 'effector';
-import { createDomain, createEvent, restore, sample } from 'effector';
-import { createAction } from 'effector-action';
-import { createForm } from 'effector-forms';
-import { isEmpty } from 'lodash';
-import { condition, or } from 'patronum';
-import { modelFactory } from '@vtb-rtll-acrp/shared';
-
-import { $clientId } from '~/entities/client';
+import type { ChangeEvent } from 'react';
+import React from 'react';
+import { useUnit } from 'effector-react';
+import { useForm } from 'effector-forms';
 import {
-  $selectedRetailLoanProduct,
-  $selectedRetailLoanProductId,
+  Button,
+  CheckboxField,
+  Column,
+  DataTable,
+  DateField,
+  InputField,
+  modelView,
+  NumberField,
+  SelectField,
+  Text,
+} from '@vtb-rtll-acrp/shared';
+import { GridRow } from '~/shared/ui/general';
+
+import {
+  retailLoanProductDateShiftOptions,
+  retailLoanProductRepaymentPeriodicityOptions,
+  retailLoanProductRepaymentTypeOptions,
+  retailLoanProductTypeOptions,
 } from '~/entities/retail-loan-product';
-import { $userId } from '~/entities/user';
+
+import { retailLoanProductPaymentScheduleModelingPageModelFactory } from '../model';
+
+import { InterestRetesRowDataForm } from './InterestRetesRowDataForm';
+
+const TrancheControlsHeader = modelView(
+  retailLoanProductPaymentScheduleModelingPageModelFactory,
+  ({ model }) => {
+    const [isTranche, ignoreForCalculation, setIgnoreForCalculation, resetFormFields] =
+      useUnit([
+        model.$isTranche,
+        model.$ignoreForCalculation,
+        model.setIgnoreForCalculation,
+        model.resetFormFields,
+      ]);
+
+    const handleIgnoreChange = (e: ChangeEvent<HTMLInputElement>) => {
+      setIgnoreForCalculation(e.target.checked);
+    };
+
+    return (
+      <GridRow>
+        <Text font='Subtitle/Subtitle 2'>Параметры КД</Text>
+        {isTranche && (
+          <>
+            <CheckboxField
+              name='ignoreForCalculation'
+              checked={ignoreForCalculation}
+              dimension='s'
+              required={false}
+              onChange={handleIgnoreChange}
+            >
+              Не учитывать
+            </CheckboxField>
+            <div />
+            <Button
+              dimension='s'
+              appearance='secondary'
+              onClick={resetFormFields}
+            >
+              Сбросить значения
+            </Button>
+          </>
+        )}
+      </GridRow>
+    );
+  },
+);
+
+const LoanMainParamsFields = modelView(
+  retailLoanProductPaymentScheduleModelingPageModelFactory,
+  ({ model }) => {
+    const { fields } = useForm(model.operationForm);
+    const [isTranche, isDisabled] = useUnit([
+      model.$isTranche,
+      model.$ignoreForCalculation,
+    ]);
+
+    return (
+      <>
+        <GridRow>
+          <SelectField
+            data={fields.type}
+            disabled={isTranche}
+            label='Вид кредита'
+            options={retailLoanProductTypeOptions}
+          />
+          <DateField
+            disabled={isDisabled}
+            data={fields.issueTime}
+            label='Дата выдачи'
+          />
+          <DateField
+            disabled={isDisabled}
+            data={fields.expirationTime}
+            label='Дата окончания'
+          />
+          <DateField
+            disabled={isDisabled}
+            data={fields.firstPayDate}
+            label='Дата первого взноса'
+            required={false}
+          />
+        </GridRow>
+        <GridRow>
+          <NumberField
+            disabled={isDisabled}
+            data={fields.amountValue}
+            label='Сумма договора'
+            precision={2}
+          />
+          <InputField
+            disabled={isDisabled}
+            data={fields.currency}
+            label='Валюта договора'
+            readOnly
+          />
+        </GridRow>
+      </>
+    );
+  },
+);
+
+const InterestAccrualFields = modelView(
+  retailLoanProductPaymentScheduleModelingPageModelFactory,
+  ({ model }) => {
+    const { fields } = useForm(model.operationForm);
+    const isDisabled = useUnit(model.$ignoreForCalculation);
+
+    return (
+      <>
+        <Text font='Subtitle/Subtitle 2'>Правила начисления процентов</Text>
+        <GridRow columnCount={4}>
+          <NumberField
+            disabled={isDisabled}
+            data={fields.accrualDay}
+            label='День начисления'
+          />
+          <SelectField
+            disabled={isDisabled}
+            data={fields.accrualDateShift}
+            label='Сдвиг даты начисления'
+            options={retailLoanProductDateShiftOptions}
+          />
+        </GridRow>
+      </>
+    );
+  },
+);
+
+const RepaymentRulesFields = modelView(
+  retailLoanProductPaymentScheduleModelingPageModelFactory,
+  ({ model }) => {
+    const { fields } = useForm(model.operationForm);
+    const isDisabled = useUnit(model.$ignoreForCalculation);
+
+    return (
+      <>
+        <Text font='Subtitle/Subtitle 2'>Правила погашения</Text>
+        <GridRow>
+          <NumberField
+            disabled={isDisabled}
+            data={fields.dayPay}
+            label='День платежа'
+          />
+          <SelectField
+            disabled={isDisabled}
+            data={fields.repaymentType}
+            label='Тип погашения'
+            options={retailLoanProductRepaymentTypeOptions}
+          />
+          <SelectField
+            disabled={isDisabled}
+            data={fields.repaymentPeriodicity}
+            label='Тип планирования'
+            options={retailLoanProductRepaymentPeriodicityOptions}
+          />
+          <SelectField
+            disabled={isDisabled}
+            data={fields.repaymentDateShift}
+            label='Сдвиг даты погашения'
+            options={retailLoanProductDateShiftOptions}
+          />
+        </GridRow>
+        <GridRow>
+          <NumberField
+            disabled={isDisabled}
+            data={fields.countPeriodDelay}
+            label='Количество периодов отсрочки основного долга'
+          />
+        </GridRow>
+      </>
+    );
+  },
+);
+
+export const OperationForm = modelView(
+  retailLoanProductPaymentScheduleModelingPageModelFactory,
+  ({ model }) => (
+    <Column gap={5}>
+      <TrancheControlsHeader model={model} />
+      <LoanMainParamsFields model={model} />
+      <InterestAccrualFields model={model} />
+      <RepaymentRulesFields model={model} />
+      <DataTable.View
+        model={model.interestRatesModel.tableModel}
+        title='Процентные ставки'
+        RowDataForm={<InterestRetesRowDataForm model={model} />}
+      />
+    </Column>
+  ),
+);
+
+//
+
+import React from 'react';
+import { useUnit } from 'effector-react';
+import { FillWidthSpacer, modelView, Row, Text } from '@vtb-rtll-acrp/shared';
+import { UiUnit } from '~/shared/lib/types';
+
+import { withRbac } from '~/entities/user';
 
 import { Operation } from '~/features/operation';
-import type { RetailLoanProductPaymentScheduleData } from '~/features/retail-loan-product';
-import { RetailLoanProductPaymentSchedule } from '~/features/retail-loan-product';
-
 import {
-  attachFindAggregatePaymentScheduleInitialPlanFx,
-  attachFindPaymentScheduleInitialPlanFx,
-} from '../api';
-import { operationFormFieldConfigs } from '../config';
-import {
-  getActiveTrancheData,
-  getInterestRatesMappedData,
-  getOperationFormMappedData,
-  getPaymentScheduleMappedData,
-} from '../lib';
-import type { OperationFormFields } from '../types';
+  PaymentScheduleTypeSwitcher,
+  RetailLoanProductPaymentSchedule,
+} from '~/features/retail-loan-product';
 
-import { interestRatesModelFactory } from './interestRates';
-import { createTranchesStateModel } from './tranchesState';
-import { createTrancheStructureModel } from './trancheStructure';
+import { retailLoanProductPaymentScheduleModelingPageModelFactory } from '../model';
 
-export const retailLoanProductPaymentScheduleModelingPageModelFactory =
-  modelFactory((parentDomain: Domain) => {
-    const domain = createDomain(
-      'RetailLoanProductPaymentScheduleModelingPage',
-      { domain: parentDomain },
+import { OperationForm } from './OperationForm';
+import * as S from './styled';
+
+const TranchesTabMenu = modelView(
+  retailLoanProductPaymentScheduleModelingPageModelFactory,
+  ({ model }) => {
+    const [
+      trancheTabs,
+      isParentLoanProduct,
+      activeTrancheTabItemId,
+      setActiveTrancheTabItemId,
+    ] = useUnit([
+      model.$trancheTabs,
+      model.$isParentLoanProduct,
+      model.$activeTrancheTabItemId,
+      model.setActiveTrancheTabItemId,
+    ]);
+
+    if (!isParentLoanProduct) {
+      return null;
+    }
+
+    return (
+      <S.TranchesTabMenuWrapper>
+        <S.TranchesTabMenu
+          data-testid='retail-loan-product:operation:payment-schedule-modeling:tranches-tab-menu'
+          dimension='m'
+          activeTab={activeTrancheTabItemId}
+          onChange={setActiveTrancheTabItemId}
+          tabs={trancheTabs}
+        />
+      </S.TranchesTabMenuWrapper>
     );
+  },
+);
 
-    const operationModel = Operation.retailLoanProductFactory.createModel({
-      domain,
-      $userId,
-      $clientId,
-      $productId: $selectedRetailLoanProductId,
-    });
+const PaymentScheduleSection = modelView(
+  retailLoanProductPaymentScheduleModelingPageModelFactory,
+  ({ model }) => {
+    const isSimpleLoan = useUnit(model.$isSimpleLoan);
 
-    domain.onCreateStore((s) => s.reset(operationModel.Gate.close));
-
-    const structureModel = createTrancheStructureModel({
-      domain,
-      $userId,
-      $clientId,
-      $productDetails: operationModel.lockingModel.$productDetails,
-      $isGateOpen: operationModel.Gate.status,
-    });
-
-    const tranchesStateModel = createTranchesStateModel({
-      domain,
-      $activeTrancheTabItemId: structureModel.$activeTrancheTabItemId,
-    });
-
-    const setIgnoreForCalculation = createEvent<boolean>({ domain });
-    const $ignoreForCalculation = restore(setIgnoreForCalculation, false);
-
-    const setPaymentScheduleData =
-      createEvent<RetailLoanProductPaymentScheduleData | null>({ domain });
-    const $paymentScheduleData = restore(setPaymentScheduleData, null);
-
-    const resetFormFields = createEvent<void>({ domain });
-
-    const operationForm = createForm<OperationFormFields>({
-      domain,
-      fields: operationFormFieldConfigs({
-        $effectiveTime: structureModel.$effectiveTime,
-      }),
-      validateOn: ['change', 'blur', 'submit'],
-    });
-
-    const interestRatesModel = interestRatesModelFactory.createModel({
-      domain,
-      $issueTime: operationForm.fields.issueTime.$value,
-      $expirationTime: operationForm.fields.expirationTime.$value,
-    });
-
-    const $businessProduct = $selectedRetailLoanProduct.map(
-      (product) => product?.businessProduct?.key ?? null,
+    return (
+      <>
+        <Row>
+          <Text font='Subtitle/Subtitle 2'>Сформированный график платежей</Text>
+          <FillWidthSpacer />
+          <Row gap={4}>
+            {isSimpleLoan && (
+              <PaymentScheduleTypeSwitcher model={model.paymentScheduleModel} />
+            )}
+          </Row>
+        </Row>
+        <RetailLoanProductPaymentSchedule.View
+          shouldLimitHeight
+          model={model.paymentScheduleModel}
+        />
+      </>
     );
-
-    const findPaymentScheduleInitialPlanFx =
-      attachFindPaymentScheduleInitialPlanFx({
-        $userId,
-        $clientId,
-        $isProductLocked: operationModel.lockingModel.$isLocked,
-        $effectiveTime: structureModel.$effectiveTime,
-        $businessProduct,
-        $rateArrangement: interestRatesModel.$rateArrangement,
-        $operationFormFieldsValues: operationForm.$values,
-      });
-
-    const findAggregatePaymentScheduleInitialPlanFx =
-      attachFindAggregatePaymentScheduleInitialPlanFx({
-        $userId,
-        $clientId,
-        $isProductLocked: operationModel.lockingModel.$isLocked,
-        $effectiveTime: structureModel.$effectiveTime,
-        $businessProduct,
-        $rateArrangement: interestRatesModel.$rateArrangement,
-        $operationFormFieldsValues: operationForm.$values,
-      });
-
-    const paymentScheduleModel =
-      RetailLoanProductPaymentSchedule.factory.createModel({
-        id: 'retail-loan-product:payment-schedule-modeling:payment-schedule',
-        domain,
-        $paymentScheduleData,
-        hasUpdateControl: false,
-      });
-
-    operationModel.$isOperationPending.on(
-      findPaymentScheduleInitialPlanFx.pending,
-      (_, payload) => payload,
-    );
-
-    paymentScheduleModel.$isDataPending.on(
-      or(
-        findPaymentScheduleInitialPlanFx.pending,
-        findAggregatePaymentScheduleInitialPlanFx.pending,
-      ),
-      (_, payload) => payload,
-    );
-
-    sample({
-      clock: findPaymentScheduleInitialPlanFx.doneData,
-      fn: getPaymentScheduleMappedData,
-      target: setPaymentScheduleData,
-    });
-
-    sample({
-      clock: $ignoreForCalculation,
-      target: [interestRatesModel.tableModel.rowOperationsModel.$isAddControlDisabled],
-    });
-
-    // Синхронизация изменений формы, ставок и графика в кэш активного таба
-    sample({
-      clock: interestRatesModel.tableModel.$rows,
-      target: tranchesStateModel.syncRatesTrigger,
-    });
-
-    sample({
-      clock: operationForm.$values,
-      target: tranchesStateModel.syncFormFieldsTrigger,
-    });
-
-    sample({
-      clock: $ignoreForCalculation,
-      target: tranchesStateModel.syncIgnoreForCalculationTrigger,
-    });
-
-    sample({
-      clock: $paymentScheduleData,
-      target: tranchesStateModel.syncPaymentScheduleTrigger,
-    });
-
-    // Инициализация данных при загрузке структуры или переключении таба
-    createAction({
-      clock: [
-        structureModel.$productWithDetailsAndOperations,
-        structureModel.$activeTrancheTabItemId,
-      ],
-      source: {
-        activeTrancheTabItemId: structureModel.$activeTrancheTabItemId,
-        productWithDetailsAndOperations:
-          structureModel.$productWithDetailsAndOperations,
-        ratesByTabId: tranchesStateModel.$ratesByTabId,
-        formFieldsById: tranchesStateModel.$formFieldsById,
-        ignoreForCalculationId: tranchesStateModel.$ignoreForCalculationId,
-        paymentScheduleDataById: tranchesStateModel.$paymentScheduleDataById,
-      },
-      target: {
-        setEffectiveTime: structureModel.setEffectiveTime,
-        setParentLoanProduct: structureModel.setParentLoanProduct,
-        setIsTranche: structureModel.setIsTranche,
-        setIgnoreForCalculation,
-        setPaymentScheduleData,
-        setForm: operationForm.setForm,
-        setTableRows: interestRatesModel.setTableRows,
-      },
-      fn: (
-        {
-          setEffectiveTime,
-          setParentLoanProduct,
-          setIsTranche,
-          setForm,
-          setTableRows,
-          setIgnoreForCalculation,
-          setPaymentScheduleData,
-        },
-        {
-          activeTrancheTabItemId,
-          productWithDetailsAndOperations,
-          ratesByTabId,
-          formFieldsById,
-          ignoreForCalculationId,
-          paymentScheduleDataById,
-        },
-      ) => {
-        const activeTranche = getActiveTrancheData(
-          productWithDetailsAndOperations,
-          activeTrancheTabItemId,
-        );
-
-        if (!activeTranche) return;
-
-        const {
-          currentDetailsData,
-          currentPlanOperations,
-          baseProductInfo,
-          isParentLoanProduct,
-        } = activeTranche;
-
-        setEffectiveTime(
-          currentDetailsData.retailLoanProductInstance?.lifeSpan
-            ?.effectiveTime ?? null,
-        );
-        setIsTranche(isParentLoanProduct && !baseProductInfo.isParent);
-        setParentLoanProduct(isParentLoanProduct);
-
-        // Задел под будущий агрегированный график: восстанавливаем график для любого таба
-        const cachedSchedule =
-          paymentScheduleDataById[activeTrancheTabItemId] ?? null;
-
-        if (baseProductInfo.isParent) {
-          if (cachedSchedule) {
-            setPaymentScheduleData(cachedSchedule);
-          }
-          return;
-        }
-
-        const operationFormMappedData = getOperationFormMappedData(
-          currentDetailsData,
-          currentPlanOperations,
-        );
-        const interestRatesMappedData =
-          getInterestRatesMappedData(currentDetailsData);
-
-        setIgnoreForCalculation(
-          Boolean(ignoreForCalculationId[activeTrancheTabItemId]),
-        );
-        setTableRows(
-          ratesByTabId[activeTrancheTabItemId] ?? interestRatesMappedData,
-        );
-
-        const cachedFormFields = formFieldsById[activeTrancheTabItemId];
-        setForm(
-          !isEmpty(cachedFormFields)
-            ? cachedFormFields
-            : operationFormMappedData,
-        );
-
-        setPaymentScheduleData(cachedSchedule);
-      },
-    });
-
-    // Сброс полей формы и ставок к исходным значениям активного транша
-    createAction({
-      clock: resetFormFields,
-      source: {
-        activeTrancheTabItemId: structureModel.$activeTrancheTabItemId,
-        productWithDetailsAndOperations:
-          structureModel.$productWithDetailsAndOperations,
-      },
-      target: {
-        setIgnoreForCalculation,
-        setForm: operationForm.setForm,
-        setTableRows: interestRatesModel.setTableRows,
-      },
-      fn: (
-        { setForm, setTableRows, setIgnoreForCalculation },
-        { activeTrancheTabItemId, productWithDetailsAndOperations },
-      ) => {
-        const activeTranche = getActiveTrancheData(
-          productWithDetailsAndOperations,
-          activeTrancheTabItemId,
-        );
-
-        if (!activeTranche || activeTranche.baseProductInfo.isParent) return;
-
-        const { currentDetailsData, currentPlanOperations } = activeTranche;
-
-        const operationFormMappedData = getOperationFormMappedData(
-          currentDetailsData,
-          currentPlanOperations,
-        );
-        const interestRatesMappedData =
-          getInterestRatesMappedData(currentDetailsData);
-
-        setIgnoreForCalculation(false);
-        setTableRows(interestRatesMappedData);
-
-//
-
-import type { Domain } from 'effector';
-import { createDomain, createEvent, restore, sample } from 'effector';
-import { createAction } from 'effector-action';
-import { createForm } from 'effector-forms';
-import { isEmpty } from 'lodash';
-import { condition, or } from 'patronum';
-import { modelFactory } from '@vtb-rtll-acrp/shared';
-
-import { $clientId } from '~/entities/client';
-import {
-  $selectedRetailLoanProduct,
-  $selectedRetailLoanProductId,
-} from '~/entities/retail-loan-product';
-import { $userId } from '~/entities/user';
-
-import { Operation } from '~/features/operation';
-import type { RetailLoanProductPaymentScheduleData } from '~/features/retail-loan-product';
-import { RetailLoanProductPaymentSchedule } from '~/features/retail-loan-product';
-
-import {
-  attachFindAggregatePaymentScheduleInitialPlanFx,
-  attachFindPaymentScheduleInitialPlanFx,
-} from '../api';
-import { operationFormFieldConfigs } from '../config';
-import {
-  getActiveTrancheData,
-  getInterestRatesMappedData,
-  getOperationFormMappedData,
-  getPaymentScheduleMappedData,
-} from '../lib';
-import type { OperationFormFields } from '../types';
-
-import { interestRatesModelFactory } from './interestRates';
-import { createTranchesStateModel } from './tranchesState';
-import { createTrancheStructureModel } from './trancheStructure';
-
-export const retailLoanProductPaymentScheduleModelingPageModelFactory =
-  modelFactory((parentDomain: Domain) => {
-    const domain = createDomain(
-      'RetailLoanProductPaymentScheduleModelingPage',
-      { domain: parentDomain },
-    );
-
-    const operationModel = Operation.retailLoanProductFactory.createModel({
-      domain,
-      $userId,
-      $clientId,
-      $productId: $selectedRetailLoanProductId,
-    });
-
-    domain.onCreateStore((s) => s.reset(operationModel.Gate.close));
-
-    const structureModel = createTrancheStructureModel({
-      domain,
-      $userId,
-      $clientId,
-      $productDetails: operationModel.lockingModel.$productDetails,
-      $isGateOpen: operationModel.Gate.status,
-    });
-
-    const tranchesStateModel = createTranchesStateModel({
-      domain,
-      $activeTrancheTabItemId: structureModel.$activeTrancheTabItemId,
-    });
-
-    const setIgnoreForCalculation = createEvent<boolean>({ domain });
-    const $ignoreForCalculation = restore(setIgnoreForCalculation, false);
-
-    const setPaymentScheduleData =
-      createEvent<RetailLoanProductPaymentScheduleData | null>({ domain });
-    const $paymentScheduleData = restore(setPaymentScheduleData, null);
-
-    const resetFormFields = createEvent<void>({ domain });
-
-    const operationForm = createForm<OperationFormFields>({
-      domain,
-      fields: operationFormFieldConfigs({
-        $effectiveTime: structureModel.$effectiveTime,
-      }),
-      validateOn: ['change', 'blur', 'submit'],
-    });
-
-    const interestRatesModel = interestRatesModelFactory.createModel({
-      domain,
-      $issueTime: operationForm.fields.issueTime.$value,
-      $expirationTime: operationForm.fields.expirationTime.$value,
-    });
-
-    const $businessProduct = $selectedRetailLoanProduct.map(
-      (product) => product?.businessProduct?.key ?? null,
-    );
-
-    const findPaymentScheduleInitialPlanFx =
-      attachFindPaymentScheduleInitialPlanFx({
-        $userId,
-        $clientId,
-        $isProductLocked: operationModel.lockingModel.$isLocked,
-        $effectiveTime: structureModel.$effectiveTime,
-        $businessProduct,
-        $rateArrangement: interestRatesModel.$rateArrangement,
-        $operationFormFieldsValues: operationForm.$values,
-      });
-
-    const findAggregatePaymentScheduleInitialPlanFx =
-      attachFindAggregatePaymentScheduleInitialPlanFx({
-        $userId,
-        $clientId,
-        $isProductLocked: operationModel.lockingModel.$isLocked,
-        $effectiveTime: structureModel.$effectiveTime,
-        $businessProduct,
-        $rateArrangement: interestRatesModel.$rateArrangement,
-        $operationFormFieldsValues: operationForm.$values,
-      });
-
-    const paymentScheduleModel =
-      RetailLoanProductPaymentSchedule.factory.createModel({
-        id: 'retail-loan-product:payment-schedule-modeling:payment-schedule',
-        domain,
-        $paymentScheduleData,
-        hasUpdateControl: false,
-      });
-
-    operationModel.$isOperationPending.on(
-      findPaymentScheduleInitialPlanFx.pending,
-      (_, payload) => payload,
-    );
-
-    paymentScheduleModel.$isDataPending.on(
-      or(
-        findPaymentScheduleInitialPlanFx.pending,
-        findAggregatePaymentScheduleInitialPlanFx.pending,
-      ),
-      (_, payload) => payload,
-    );
-
-    sample({
-      clock: findPaymentScheduleInitialPlanFx.doneData,
-      fn: getPaymentScheduleMappedData,
-      target: setPaymentScheduleData,
-    });
-
-    sample({
-      clock: $ignoreForCalculation,
-      target: [
-        interestRatesModel.tableModel.rowOperationsModel.$isAddControlDisabled,
-      ],
-    });
-
-    sample({
-      clock: interestRatesModel.tableModel.$rows,
-      target: tranchesStateModel.syncRatesTrigger,
-    });
-
-    sample({
-      clock: operationForm.$values,
-      target: tranchesStateModel.syncFormFieldsTrigger,
-    });
-
-    sample({
-      clock: $ignoreForCalculation,
-      target: tranchesStateModel.syncIgnoreForCalculationTrigger,
-    });
-
-    sample({
-      clock: $paymentScheduleData,
-      target: tranchesStateModel.syncPaymentScheduleTrigger,
-    });
-
-    createAction({
-      clock: [
-        structureModel.$productWithDetailsAndOperations,
-        structureModel.$activeTrancheTabItemId,
-      ],
-      source: {
-        activeTrancheTabItemId: structureModel.$activeTrancheTabItemId,
-        productWithDetailsAndOperations:
-          structureModel.$productWithDetailsAndOperations,
-        ratesByTabId: tranchesStateModel.$ratesByTabId,
-        formFieldsById: tranchesStateModel.$formFieldsById,
-        ignoreForCalculationId: tranchesStateModel.$ignoreForCalculationId,
-        paymentScheduleDataById: tranchesStateModel.$paymentScheduleDataById,
-      },
-      target: {
-        setEffectiveTime: structureModel.setEffectiveTime,
-        setParentLoanProduct: structureModel.setParentLoanProduct,
-        setIsTranche: structureModel.setIsTranche,
-        setIgnoreForCalculation,
-        setPaymentScheduleData,
-        setForm: operationForm.setForm,
-        setTableRows: interestRatesModel.setTableRows,
-      },
-      fn: (
-        {
-          setEffectiveTime,
-          setParentLoanProduct,
-          setIsTranche,
-          setForm,
-          setTableRows,
-          setIgnoreForCalculation,
-          setPaymentScheduleData,
-        },
-        {
-          activeTrancheTabItemId,
-          productWithDetailsAndOperations,
-          ratesByTabId,
-          formFieldsById,
-          ignoreForCalculationId,
-          paymentScheduleDataById,
-        },
-      ) => {
-        const activeTranche = getActiveTrancheData(
-          productWithDetailsAndOperations,
-          activeTrancheTabItemId,
-        );
-
-        if (!activeTranche) return;
-
-        const {
-          currentDetailsData,
-          currentPlanOperations,
-          baseProductInfo,
-          isParentLoanProduct,
-        } = activeTranche;
-
-        setEffectiveTime(
-          currentDetailsData.retailLoanProductInstance?.lifeSpan
-            ?.effectiveTime ?? null,
-        );
-        setIsTranche(isParentLoanProduct && !baseProductInfo.isParent);
-        setParentLoanProduct(isParentLoanProduct);
-
-        const cachedSchedule =
-          paymentScheduleDataById[activeTrancheTabItemId] ?? null;
-
-        if (baseProductInfo.isParent) {
-          if (cachedSchedule) {
-            setPaymentScheduleData(cachedSchedule);
-          }
-          return;
-        }
-
-        const operationFormMappedData = getOperationFormMappedData(
-          currentDetailsData,
-          currentPlanOperations,
-        );
-        const interestRatesMappedData =
-          getInterestRatesMappedData(currentDetailsData);
-
-        setIgnoreForCalculation(
-          Boolean(ignoreForCalculationId[activeTrancheTabItemId]),
-        );
-        setTableRows(
-          ratesByTabId[activeTrancheTabItemId] ?? interestRatesMappedData,
-        );
-
-        const cachedFormFields = formFieldsById[activeTrancheTabItemId];
-        setForm(
-          !isEmpty(cachedFormFields)
-            ? cachedFormFields
-            : operationFormMappedData,
-        );
-
-        setPaymentScheduleData(cachedSchedule);
-      },
-    });
-
-    createAction({
-      clock: resetFormFields,
-      source: {
-        activeTrancheTabItemId: structureModel.$activeTrancheTabItemId,
-        productWithDetailsAndOperations:
-          structureModel.$productWithDetailsAndOperations,
-      },
-      target: {
-        setIgnoreForCalculation,
-        setForm: operationForm.setForm,
-        setTableRows: interestRatesModel.setTableRows,
-      },
-      fn: (
-        { setForm, setTableRows, setIgnoreForCalculation },
-        { activeTrancheTabItemId, productWithDetailsAndOperations },
-      ) => {
-        const activeTranche = getActiveTrancheData(
-          productWithDetailsAndOperations,
-          activeTrancheTabItemId,
-        );
-
-        if (!activeTranche || activeTranche.baseProductInfo.isParent) return;
-
-        const { currentDetailsData, currentPlanOperations } = activeTranche;
-
-        const operationFormMappedData = getOperationFormMappedData(
-          currentDetailsData,
-          currentPlanOperations,
-        );
-        const interestRatesMappedData =
-          getInterestRatesMappedData(currentDetailsData);
-
-        setIgnoreForCalculation(false);
-        setTableRows(interestRatesMappedData);
-        setForm(operationFormMappedData);
-      },
-    });
-
-    sample({
-      clock: operationModel.execute,
-      target: operationForm.submit,
-    });
-
-    sample({
-      clock: operationForm.formValidated,
-      target: condition({
-        if: $isSimpleLoan,
-        then: findPaymentScheduleInitialPlanFx,
-
-else: findAggregatePaymentScheduleInitialPlanFx,
-}),
-});
-return {
-$trancheTabs: structureModel.$trancheTabs,
-$activeTrancheTabItemId: structureModel.$activeTrancheTabItemId,
-setActiveTrancheTabItemId: structureModel.setActiveTrancheTabItemId,
-operationModel,
-operationForm,
-interestRatesModel,
-paymentScheduleModel,
-$isParentLoanProduct: structureModel.$isParentLoanProduct,
-$isTranche: structureModel.$isTranche,
-$isSimpleLoan: structureModel.$isSimpleLoan,
-setIgnoreForCalculation,
-$ignoreForCalculation,
-resetFormFields,
-};
-});
-
-//
-
-import type { Domain, EventCallable, Store } from 'effector';
-import { createEvent, restore, sample } from 'effector';
-
-interface Params<T> {
-  domain: Domain;
-  clock: EventCallable<T>;
-  $activeTrancheTabItemId: Store<string>;
-  filter?: (value: T) => boolean;
-}
-
-export const createTabRecordSync = <T>({
-  domain,
-  clock,
-  $activeTrancheTabItemId,
-  filter,
-}: Params<T>) => {
-  const setRecord = createEvent<Record<string, T>>({ domain });
-  const $record = restore(setRecord, {});
-
-  sample({
-    clock,
-    source: {
-      record: $record,
-      activeTabId: $activeTrancheTabItemId,
+  },
+);
+
+export const RetailLoanProductPaymentScheduleModelingPage = withRbac(
+  modelView(
+    retailLoanProductPaymentScheduleModelingPageModelFactory,
+    ({ model }) => {
+      const isSimpleLoan = useUnit(model.$isSimpleLoan);
+
+      return (
+        <Operation.View
+          model={model.operationModel}
+          title='Моделирование графика платежей'
+          customExecuteButtonTitle='Сформировать'
+          fullHeightContent
+        >
+          <S.Content>
+            <TranchesTabMenu model={model} />
+            {isSimpleLoan && <OperationForm model={model} />}
+            <PaymentScheduleSection model={model} />
+          </S.Content>
+        </Operation.View>
+      );
     },
-    filter: ({ activeTabId }, value) =>
-      Boolean(activeTabId) && (filter ? filter(value) : true),
-    fn: ({ record, activeTabId }, value) => ({
-      ...record,
-      [activeTabId]: value,
-    }),
-    target: setRecord,
-  });
-
-  return $record;
-};
-
+  ),
+  UiUnit.RETAIL_LOAN_PRODUCT_PAYMENT_SCHEDULE_MODELING_OPERATION,
+);
