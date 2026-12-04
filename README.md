@@ -338,3 +338,76 @@ sample({
   fn: () => operationSteps.flatMap(collectValues),
   target: $optionsList,
 });
+
+//
+
+кажется, этот sample тоже стоит порефакторить — сейчас в fn 75 строк и внутри объявлены три рекурсивные функции. Плюс есть потенциальный баг: если вложенность будет > 2 уровней, collectAllParentOptions пойдет сверху вниз и корень не обновится (нужно идти снизу вверх через .reverse()).
+предлагаю вынести хелперы наружу (в lib.ts) и переиспользовать ту же collectValues из прошлого коммента:
+ts
+// lib.ts
+export const collectValues = (option: OperationStep): string[] => {
+  const values: string[] = [option.value];
+
+  if (option.childrens && option.childrens.length > 0) {
+    option.childrens.forEach((item) => {
+      values.push(...collectValues(item));
+    });
+  }
+
+  return values;
+};
+
+export const collectAllParentOptions = (options: OperationStep[]): OperationStep[] =>
+  options.flatMap((option) =>
+    option.childrens?.length
+      ? [option, ...collectAllParentOptions(option.childrens)]
+      : []
+  );
+
+export const findRootOfSubtree = (
+  options: OperationStep[],
+  targetValue: string
+): OperationStep | null => {
+  for (const option of options) {
+    if (option.value === targetValue) return option;
+    if (option.childrens) {
+      const found = findRootOfSubtree(option.childrens, targetValue);
+      if (found) return found;
+    }
+  }
+  return null;
+};
+Используйте код с осторожностью.
+ну и сам sample тогда сильно похудеет и через Set будет читаться проще:
+ts
+sample({
+  clock: setOptionsList,
+  source: $optionsList,
+  fn: (optionsList, clickedValue) => {
+    const currentOption = findRootOfSubtree(operationSteps, clickedValue);
+    const entireSubtree = currentOption ? collectValues(currentOption) : [];
+    const hasAnyInList = optionsList.some((val) => entireSubtree.includes(val));
+
+    const selectedSet = new Set(
+      hasAnyInList
+        ? optionsList.filter((val) => !entireSubtree.includes(val))
+        : [...optionsList, ...entireSubtree]
+    );
+
+    collectAllParentOptions(operationSteps)
+      .reverse()
+      .forEach((parent) => {
+        const descendants = collectValues(parent).filter((val) => val !== parent.value);
+        const allChildrenSelected = descendants.every((val) => selectedSet.has(val));
+
+        if (allChildrenSelected) {
+          selectedSet.add(parent.value);
+        } else {
+          selectedSet.delete(parent.value);
+        }
+      });
+
+    return [...selectedSet];
+  },
+  target: $optionsList,
+});
