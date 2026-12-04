@@ -317,3 +317,24 @@ export const RetailLoanProductPaymentScheduleModelingPage = withRbac(
   ),
   UiUnit.RETAIL_LOAN_PRODUCT_PAYMENT_SCHEDULE_MODELING_OPERATION,
 );
+
+//
+
+
+const collectValues = (option: OperationStep): string[] => {
+  const values: string[] = [option.value];
+
+  if (option.childrens && option.childrens.length > 0) {
+    option.childrens.forEach((item) => {
+      values.push(...collectValues(item));
+    });
+  }
+
+  return values;
+};
+
+sample({
+  clock: [openOperation, selectAllOptions],
+  fn: () => operationSteps.flatMap(collectValues),
+  target: $optionsList,
+});
