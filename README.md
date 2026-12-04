@@ -1,98 +1,118 @@
-import { attach, type Store } from 'effector';
-import { ensureDefined } from '@vtb-rtll-acrp/shared';
+import type { Effect, Store } from 'effector';
+import { createEffect, createStore } from 'effector';
+import { assertDefined, ensureDefined } from '@vtb-rtll-acrp/shared';
 import type { DetailDataResponse, NewPlanOperationDataResponse } from '~/shared/api/types';
 
+import type { BaseAccountProductInfo } from '~/entities/retail-loan-product';
 import {
+  attachGetPlanOperationsFx,
   attachGetRetailLoanProductDetailsFx,
-  attachGetRetailLoanProductPlanOperationsFx,
-  type BaseAccountProductInfo,
-  isParentLoanProduct,
+  getProductTrancheRelationship,
+  RetailLoanProductRelatedProductType,
 } from '~/entities/retail-loan-product';
 
 import type { ProductWithDetailsAndOperations } from '../types';
 
-type AttachParams = {
+interface Params {
   $userId: Store<string | null>;
   $clientId: Store<string | null>;
-};
+}
 
-type ProductDetailsAndOperationsItem = {
-  details: DetailDataResponse;
-  planOperations: NewPlanOperationDataResponse;
-};
-
-const buildBaseProductInfoList = (
+const extractTranchesBaseInfo = (
   productDetails: DetailDataResponse,
-  isParent: boolean,
+  parentProductId: string,
 ): BaseAccountProductInfo[] => {
-  const parentInfo: BaseAccountProductInfo = {
-    id: ensureDefined(productDetails.retailLoanProductInstance?.id),
-    isParent,
-  };
+  const relatedProducts = productDetails.retailLoanProductInstance?.relatedProducts ?? [];
 
-  if (!isParent) {
-    return [parentInfo];
-  }
-
-  const tranchesInfo: BaseAccountProductInfo[] = (
-    productDetails.retailLoanProductInstance?.tranches ?? []
-  ).map((tranche) => ({
-    id: ensureDefined(tranche.id),
-    isParent: false,
-  }));
-
-  return [parentInfo, ...tranchesInfo];
+  return relatedProducts
+    .filter(
+      (item) =>
+        item.type === RetailLoanProductRelatedProductType.TRANCHE &&
+        item.productInstance?.id !== parentProductId,
+    )
+    .map((tranche) => ({
+      id: ensureDefined(tranche.productInstance?.id),
+      system: tranche.productInstance?.system ?? null,
+      isParent: false,
+    }));
 };
 
 export const attachDetailsPlanOperationsForCreditStructureFx = ({
   $userId,
   $clientId,
-}: AttachParams) => {
-  const getDetailsFx = attachGetRetailLoanProductDetailsFx({ $userId, $clientId });
-  const getPlanOperationsFx = attachGetRetailLoanProductPlanOperationsFx({ $userId, $clientId });
+}: Params): Effect<DetailDataResponse | null, ProductWithDetailsAndOperations> => {
+  return createEffect(async (productDetails: DetailDataResponse | null) => {
+    assertDefined(productDetails, 'productDetails');
 
-  const fetchSingleProductData = async (
-    productId: string,
-  ): Promise<ProductDetailsAndOperationsItem> => {
-    const [details, planOperations] = await Promise.all([
-      getDetailsFx(productId).catch(() => ({} as DetailDataResponse)),
-      getPlanOperationsFx(productId).catch(() => ({} as NewPlanOperationDataResponse)),
-    ]);
+    const productId = ensureDefined(productDetails.lockInfo?.productInstanceId);
 
-    return { details, planOperations };
-  };
+    const getRetailLoanProductDetailsFx = (id: string | null) =>
+      attachGetRetailLoanProductDetailsFx({
+        $userId,
+        $clientId,
+        $productId: createStore(id),
+      });
 
-  return attach({
-    effect: async (productDetails: DetailDataResponse): Promise<ProductWithDetailsAndOperations> => {
-      const parentProductId = ensureDefined(productDetails.retailLoanProductInstance?.id);
-      const isParent = isParentLoanProduct(productDetails);
-      const baseProductInfoList = buildBaseProductInfoList(productDetails, isParent);
+    const getPlanOperationsFx = (id: string | null) =>
+      attachGetPlanOperationsFx({
+        $userId,
+        $clientId,
+        $productId: createStore(id),
+      });
 
-      const parentPlanOperations = await getPlanOperationsFx(parentProductId).catch(
-        () => ({} as NewPlanOperationDataResponse),
-      );
+    const { isParentLoanProduct, parentProductId } = getProductTrancheRelationship({
+      productId,
+      productDetails,
+    });
 
-      if (!isParent) {
-        return {
-          isParentLoanProduct: false,
-          baseProductInfoList,
-          detailsData: [productDetails],
-          planOperationsData: [parentPlanOperations],
-        };
-      }
+    const relatedProducts = productDetails.retailLoanProductInstance?.relatedProducts ?? [];
+    const parentProduct = relatedProducts.find(
+      (item) => item.type === RetailLoanProductRelatedProductType.PARENT,
+    );
 
-      const trancheIds = baseProductInfoList.slice(1).map((item) => item.id);
-      const tranchesResults = await Promise.all(trancheIds.map(fetchSingleProductData));
+    const rootProductBaseInfo: BaseAccountProductInfo = {
+      id: productId,
+      isParent: isParentLoanProduct,
+      system: parentProduct?.productInstance?.system ?? null,
+    };
+
+    if (!isParentLoanProduct) {
+      const parentPlanOperations = await getPlanOperationsFx(productId)();
 
       return {
-        isParentLoanProduct: true,
-        baseProductInfoList,
-        detailsData: [productDetails, ...tranchesResults.map((item) => item.details)],
-        planOperationsData: [
-          parentPlanOperations,
-          ...tranchesResults.map((item) => item.planOperations),
-        ],
+        isParentLoanProduct,
+        baseProductInfoList: [rootProductBaseInfo],
+        planOperationsData: [parentPlanOperations],
+        detailsData: [productDetails],
       };
-    },
+    }
+
+    const tranchesBaseProductInfoList = extractTranchesBaseInfo(
+      productDetails,
+      ensureDefined(parentProductId),
+    );
+
+    const tranchesResults = await Promise.all(
+      tranchesBaseProductInfoList.map(async ({ id }) => {
+        const [details, planOperations] = await Promise.all([
+          getRetailLoanProductDetailsFx(id)().catch(() => ({} as DetailDataResponse)),
+          getPlanOperationsFx(id)().catch(() => ({} as NewPlanOperationDataResponse)),
+        ]);
+
+        return { details, planOperations };
+      }),
+    );
+
+    return {
+      isParentLoanProduct,
+      baseProductInfoList: [...tranchesBaseProductInfoList, rootProductBaseInfo],
+      planOperationsData: [
+        ...tranchesResults.map((item) => item.planOperations),
+      ],
+      detailsData: [
+        ...tranchesResults.map((item) => item.details),
+        productDetails,
+      ],
+    };
   });
 };
