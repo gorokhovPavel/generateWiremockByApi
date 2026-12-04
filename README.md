@@ -826,3 +826,43 @@ $ignoreForCalculation,
 resetFormFields,
 };
 });
+
+//
+
+import type { Domain, EventCallable, Store } from 'effector';
+import { createEvent, restore, sample } from 'effector';
+
+interface Params<T> {
+  domain: Domain;
+  clock: EventCallable<T>;
+  $activeTrancheTabItemId: Store<string>;
+  filter?: (value: T) => boolean;
+}
+
+export const createTabRecordSync = <T>({
+  domain,
+  clock,
+  $activeTrancheTabItemId,
+  filter,
+}: Params<T>) => {
+  const setRecord = createEvent<Record<string, T>>({ domain });
+  const $record = restore(setRecord, {});
+
+  sample({
+    clock,
+    source: {
+      record: $record,
+      activeTabId: $activeTrancheTabItemId,
+    },
+    filter: ({ activeTabId }, value) =>
+      Boolean(activeTabId) && (filter ? filter(value) : true),
+    fn: ({ record, activeTabId }, value) => ({
+      ...record,
+      [activeTabId]: value,
+    }),
+    target: setRecord,
+  });
+
+  return $record;
+};
+
