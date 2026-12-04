@@ -1,3 +1,132 @@
+// Новый файл: types.ts (рядом с model.ts)
+
+export interface TrancheTabItem {
+  id: string;
+  title: string;
+}
+
+export interface PaymentScheduleFormValues {
+  amount: string;
+  currency: string;
+  startDate: string;
+  endDate: string;
+  accrualPeriodicity: string;
+  repaymentType: string;
+  dayCountConvention: string;
+}
+
+export interface InterestRateRow {
+  id: string;
+  startDate: string;
+  rate: string;
+  // добавь остальные поля твоей таблицы ставок
+}
+
+export interface LoanProductDetails {
+  id: string;
+  number?: string;
+  isParent?: boolean;
+  amount?: string;
+  currency?: string;
+  startDate?: string;
+  endDate?: string;
+  accrualPeriodicity?: string;
+  repaymentType?: string;
+  dayCountConvention?: string;
+  interestRates?: InterestRateRow[];
+}
+
+export interface CreditStructurePayload {
+  loanProductId: string;
+  isParentLoanProduct: boolean;
+}
+
+export interface CreditStructureDetails {
+  details: LoanProductDetails;
+  tranches: LoanProductDetails[];
+  plannedOperations: unknown[]; // замени на твой тип плановой операции
+}
+
+export interface TrancheCacheEntry {
+  formValues: PaymentScheduleFormValues;
+  isExcluded: boolean;
+  rates: InterestRateRow[];
+  scheduleResult: unknown | null; // замени на твой тип результата графика
+}
+
+export type PaymentScheduleResult = unknown; // замени на реальный тип ответа расчета графика
+
+export interface CalculationRequestPayload {
+  isAggregate: boolean;
+  params: unknown; // замени на тип параметров запроса расчета
+}
+
+//
+
+// Все верхние импорты (DetailDataResponse, attachGetRetailLoanProductDetailsFx,
+// attachGetPlanOperationsFx, assertDefined, ensureDefined и т.д.) ОСТАВЛЯЕМ КАК БЫЛО В ТВОЕМ ФАЙЛЕ!
+
+export const attachDetailsPlanOperationsForCreditStructureFx = ({
+  $userId,
+  $clientId,
+}: Params): Effect<DetailDataResponse | null, ProductWithDetailsAndOperations> => {
+  // 1. Создаем стор и аттачи ОДИН РАЗ на уровне фабрики, а не внутри createEffect
+  const $currentProductId = createStore<string | null>(null);
+  const setTargetProductId = createEvent<string | null>();
+  $currentProductId.on(setTargetProductId, (_, id) => id);
+
+  const loadDetailsFx = attachGetRetailLoanProductDetailsFx({
+    $userId,
+    $clientId,
+    $productId: $currentProductId,
+  });
+
+  const loadPlanOperationsFx = attachGetPlanOperationsFx({
+    $userId,
+    $clientId,
+    $productId: $currentProductId,
+  });
+
+  // Хелпер для последовательного или одиночного получения пары (детали + операции)
+  const fetchProductBundle = async (targetId: string) => {
+    setTargetProductId(targetId);
+
+    const [detailsRes, operationsRes] = await Promise.allSettled([
+      loadDetailsFx(),
+      loadPlanOperationsFx(),
+    ]);
+
+    return {
+      details: detailsRes.status === 'fulfilled' ? detailsRes.value : null,
+      planOperations: operationsRes.status === 'fulfilled' ? operationsRes.value : [],
+    };
+  };
+
+  return createEffect(async (productDetails: DetailDataResponse | null) => {
+    assertDefined(productDetails, 'productDetails');
+    const rootProductId = ensureDefined(productDetails.lockInfo?.productId, 'productId');
+
+    // Загружаем основной продукт
+    const rootBundle = await fetchProductBundle(rootProductId);
+
+    // Если есть связанные транши (подставь свое поле списка ID траншей из productDetails)
+    const trancheIds: string[] = productDetails.linkedProductIds ?? [];
+    const tranches = [];
+
+    for (const trancheId of trancheIds) {
+      const trancheBundle = await fetchProductBundle(trancheId);
+      tranches.push(trancheBundle);
+    }
+
+    return {
+      ...rootBundle,
+      tranches,
+    };
+  });
+};
+
+//
+
 import { createEffect } from 'effector';
 import {
   findLoanProductDetailsFx,
