@@ -1,117 +1,85 @@
-import type { DetailDataResponse, NewPlanOperationDataResponse } from '~/shared/api/types';
+import { ensureDefined } from '@vtb-rtll-acrp/shared';
 
-import type { BaseAccountProductInfo } from '~/entities/retail-loan-product';
+import type { ProductWithDetailsAndOperations, TrancheTabItem } from '../types';
 
-export type OperationFormFields = {
-  issueTime: string;
-  type: string;
-  amountValue: string;
-  currency: string;
-  expirationTime: string;
-  firstPayDate: string;
-  accrualDay: string;
-  accrualDateShift: string;
-  dayPay: string;
-  repaymentType: string;
-  repaymentPeriodicity: string;
-  repaymentDateShift: string;
-  countPeriodDelay: string;
-};
+const AGGREGATED_SCHEDULE_SUFFIX = ' (Агрегированный график)';
+const UNKNOWN_PRODUCT_LABEL = 'Неизвестный продукт';
 
-export type InterestRateFormFields = {
-  startDate: string;
-  interestRate: string;
-};
+export const getMappedTrancheTabs = (
+  data: ProductWithDetailsAndOperations | null,
+): TrancheTabItem[] => {
+  const detailsData = data?.detailsData ?? [];
+  const baseProductInfoList = data?.baseProductInfoList ?? [];
 
-export type InterestRatesTableRow = {
-  id: string;
-  startDate: string | undefined;
-  interestRate: string | undefined;
-};
+  const sortedDetailsData = [...detailsData].sort((a, b) => {
+    const aIsParent = baseProductInfoList[detailsData.indexOf(a)]?.isParent;
+    const bIsParent = baseProductInfoList[detailsData.indexOf(b)]?.isParent;
 
-export enum InterestRateFormDrawerModeType {
-  ADD = 'add',
-  EDIT = 'edit',
-}
+    if (!aIsParent && !bIsParent) {
+      const aTime = a.retailLoanProductInstance?.issueTime || '';
+      const bTime = b.retailLoanProductInstance?.issueTime || '';
 
-export type ProductWithDetailsAndOperations = {
-  isParentLoanProduct: boolean;
-  baseProductInfoList: BaseAccountProductInfo[];
-  detailsData: DetailDataResponse[];
-  planOperationsData: NewPlanOperationDataResponse[];
-};
+      return aTime.localeCompare(bTime);
+    }
 
-export type TrancheTabItem = {
-  id: string;
-  content: string;
-};
+    if (aIsParent) return 1;
+    if (bIsParent) return -1;
 
-export type ActiveTrancheData = {
-  currentDetailsData: DetailDataResponse;
-  currentPlanOperations: NewPlanOperationDataResponse;
-  baseProductInfo: BaseAccountProductInfo;
-  isParentLoanProduct: boolean;
+    return 0;
+  });
+
+  return sortedDetailsData.map((item) => {
+    const baseInfo = baseProductInfoList[sortedDetailsData.indexOf(item)];
+    const isParent = Boolean(baseInfo?.isParent);
+    const suffix = isParent ? AGGREGATED_SCHEDULE_SUFFIX : '';
+    const productNumber = item.retailLoanProductInstance?.number ?? baseInfo?.id ?? UNKNOWN_PRODUCT_LABEL;
+
+    return {
+      id: ensureDefined(baseInfo?.id),
+      content: `${productNumber}${suffix}`,
+    };
+  });
 };
 
 //
 
-import { assertDefined, Currency, ShortDateUtils } from '@vtb-rtll-acrp/shared';
-import type { DetailDataResponse, NewPlanOperationDataResponse } from '~/shared/api/types';
+import type { ActiveTrancheData, ProductWithDetailsAndOperations } from '../types';
 
-import { getPlanConditionArrangement } from '~/entities/retail-loan-product';
-
-import type { OperationFormFields } from '../types';
-
-export const DEFAULT_OPERATION_FORM_FIELDS: OperationFormFields = {
-  issueTime: '',
-  type: '',
-  amountValue: '0',
-  currency: Currency.RUB,
-  expirationTime: '',
-  firstPayDate: '',
-  accrualDay: '1',
-  accrualDateShift: '',
-  dayPay: '1',
-  repaymentType: '',
-  repaymentPeriodicity: '',
-  repaymentDateShift: '',
-  countPeriodDelay: '0',
-};
-
-export const getOperationFormMappedData = (
-  productDetails: DetailDataResponse | null,
-  planOperations: NewPlanOperationDataResponse | null,
-): OperationFormFields => {
-  const product = productDetails?.retailLoanProductInstance;
-  const planOperationsInfo = getPlanConditionArrangement(
-    planOperations?.retailLoanProductInstancePlanConditionArrangement,
-  );
-
-  if (!product || !planOperationsInfo) {
-    return { ...DEFAULT_OPERATION_FORM_FIELDS };
+export const getActiveTrancheData = (
+  productWithDetailsAndOperations: ProductWithDetailsAndOperations | null,
+  activeTrancheTabItemId: string,
+): ActiveTrancheData | null => {
+  if (!productWithDetailsAndOperations || !activeTrancheTabItemId) {
+    return null;
   }
 
-  assertDefined(product, 'product');
-  assertDefined(planOperationsInfo, 'planOperationsInfo');
+  const { baseProductInfoList, detailsData, planOperationsData, isParentLoanProduct } =
+    productWithDetailsAndOperations;
 
-  const issueTime = product.issueTime ?? '';
-  const expirationTime = product.lifeSpan?.expirationTime ?? '';
+  const currentTrancheIndex = baseProductInfoList.findIndex(
+    (item) => item.id === activeTrancheTabItemId,
+  );
+
+  if (currentTrancheIndex === -1) {
+    return null;
+  }
 
   return {
-    ...DEFAULT_OPERATION_FORM_FIELDS,
-    issueTime: issueTime ? ShortDateUtils.format(new Date(issueTime)) : '',
-    type: product.typeCode ?? '',
-    amountValue: String(product.amount?.value ?? 0),
-    expirationTime: expirationTime ? ShortDateUtils.format(new Date(expirationTime)) : '',
-    accrualDay: String(planOperationsInfo.dayEndCalc),
-    accrualDateShift: planOperationsInfo.shiftDayEndCalc ?? '',
-    dayPay: String(planOperationsInfo.dayPay),
-    repaymentType: planOperationsInfo.typeCalcSum ?? '',
-    repaymentPeriodicity: planOperationsInfo.typeCalcDate ?? '',
-    repaymentDateShift: planOperationsInfo.shiftDayPay ?? '',
-    countPeriodDelay: String(planOperationsInfo.countPeriodDelay),
+    currentDetailsData: detailsData[currentTrancheIndex],
+    currentPlanOperations: planOperationsData[currentTrancheIndex],
+    baseProductInfo: baseProductInfoList[currentTrancheIndex],
+    isParentLoanProduct,
   };
 };
+
+//
+
+export { getActiveTrancheData } from './getActiveTrancheData';
+export { getInterestRatesMappedData } from './getInterestRatesMappedData';
+export { getMappedTrancheTabs } from './getMappedTrancheTabs';
+export { DEFAULT_OPERATION_FORM_FIELDS, getOperationFormMappedData } from './getOperationFormMappedData';
+export { getPaymentScheduleMappedData } from './getPaymentScheduleMappedData';
+
 
 //
 
