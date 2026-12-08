@@ -1,58 +1,6 @@
-import { isDefined, ShortDateUtils } from '@vtb-rtll-acrp/shared';
-
-import type {
-  DetailDataResponse,
-  NewPlanOperationDataResponse,
-} from '~/shared/api/types';
-
-import { DEFAULT_OPERATION_FORM_FIELDS } from '../constants';
-import type { OperationFormFields } from '../types';
-
-import { getPlanConditionArrangement } from './getPlanConditionArrangement';
-
-const formatApiDate = (date?: string): string =>
-  date ? ShortDateUtils.format(new Date(date)) : '';
-
-export const getOperationFormMappedData = (
-  productDetails: DetailDataResponse | null,
-  planOperations: NewPlanOperationDataResponse | null,
-): OperationFormFields => {
-  const product = productDetails?.retailLoanProductInstance;
-
-  if (!product) {
-    return { ...DEFAULT_OPERATION_FORM_FIELDS };
-  }
-
-  const productFields: Partial<OperationFormFields> = {
-    issueTime: formatApiDate(product.issueTime),
-    expirationTime: formatApiDate(product.lifeSpan?.expirationTime),
-    ...(product.typeCode && { type: product.typeCode }),
-    ...(isDefined(product.amount?.value) && {
-      amountValue: String(product.amount.value),
-    }),
-  };
-
-  const planInfo = getPlanConditionArrangement(
-    planOperations?.retailLoanProductInstancePlanConditionArrangement,
-  );
-
-  if (!planInfo) {
-    return {
-      ...DEFAULT_OPERATION_FORM_FIELDS,
-      ...productFields,
-    };
-  }
-
-  return {
-    ...DEFAULT_OPERATION_FORM_FIELDS,
-    ...productFields,
-    accrualDay: String(planInfo.dayEndCalc),
-    accrualDateShift: planInfo.shiftDayEndCalc ?? '',
-    dayPay: String(planInfo.dayPay),
-    repaymentType: planInfo.typeCalcSum ?? '',
-    repaymentPeriodicity: planInfo.typeCalcDate ?? '',
-    repaymentDateShift: planInfo.shiftDayPay ?? '',
-    countPeriodDelay: String(planInfo.countPeriodDelay),
-  };
-};
- 
+Посмотрел спеку и исходники Effector — технической разницы между $store.map(fn) и combine($store, fn) для одного стора нет никакой: оба создают одинаковый derived Store, одинаково батчатся и не триггерят лишних обновлений.
+В доке combine указан как preferred чисто стилистически — чтобы все производные сторы в проекте выглядели одинаково и их было проще расширять, если добавится второй стор.
+Итог:
+1. В линтер (даже в warn) это точно не тащим, чтобы не замусоривать IDE на 80% кодовой базы.
+2. В ревью замечания за .map() на одном сторе не пишем — для одного значения $store.map() читается даже лаконичнее.
+3. combine оставляем как стандарт для склейки 2+ сторов (или для одного, если логика вот-вот расширится).
