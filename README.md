@@ -1813,4 +1813,796 @@ export const earlyRepaymentPageModelFactory = modelFactory(
   },
 );
 
+//
+
+import type { Domain, EventCallable, Store } from 'effector';
+import { createEvent, createStore, restore, sample } from 'effector';
+import { createAction } from 'effector-action';
+import type { Form } from 'effector-forms';
+import { not } from 'patronum';
+import type { SelectFieldOption } from '@vtb-rt11-acrp/shared';
+import { modelFactory } from '@vtb-rt11-acrp/shared';
+import type {
+  DetailDataResponse,
+  NewArrangementDetailResponseDto,
+  ProdProfileLoanDetailsResponse,
+} from '~/shared/api/types';
+import {
+  getProductTrancheRelationship,
+  RetailLoanProductFundingSourceType,
+  validateRetailLoanProductStatusOnActive,
+} from '~/entities/retail-loan-product';
+import {
+  attachGetFullArrangementDetailFx,
+  attachGetLoanDetailsFx,
+  attachGetRetailLoanProductDetailsFx,
+  attachGetTrancheProductsDetailsFx,
+} from '../../api';
+import {
+  earlyRepaymentOrderTypeOptions,
+  earlyRepaymentOrderTypeOptionsBasic,
+  fundingSourceTypeOptions,
+} from '../../constants';
+import {
+  buildLoanDetailsCheckResult,
+  buildTrancheSelectOptions,
+  extractTrancheIdsFromProductDetails,
+  isMilitaryMortgage,
+  isPlanConditionTypeIndividual,
+  mapTranchesBaseProductData,
+  validateOnEmptyProductTranches,
+  validateProductTranches,
+} from '../../lib';
+import type {
+  EarlyRepaymentMinMaxDates,
+  OperationFormFields,
+  TrancheDetailsReturnType,
+} from '../../types';
+
+interface Params {
+  domain: Domain;
+  $userId: Store<string | null>;
+  $clientId: Store<string | null>;
+  $clientFullname: Store<string>;
+  $productId: Store<string | null>;
+  $productNumber: Store<string | null>;
+  $selectedRetailLoanProductId: Store<string | null>;
+  $selectedRetailLoanProductSystem: Store<string | null>;
+  operationForm: Form<OperationFormFields>;
+  startAvailabilityChecksAfterLock: EventCallable<void>;
+  availabilityChecksDone: EventCallable<void>;
+  availabilityChecksFail: EventCallable<string>;
+  setPaymentScheduleHasDefaultTypeSwitcher: EventCallable<boolean>;
+  onLoanDetailsLoaded: EventCallable<void>;
+}
+
+export const productDetailsModelFactory = modelFactory(
+  ({
+    domain,
+    $userId,
+    $clientId,
+    $clientFullname,
+    $productId,
+    $productNumber,
+    $selectedRetailLoanProductId,
+    $selectedRetailLoanProductSystem,
+    operationForm,
+    startAvailabilityChecksAfterLock,
+    availabilityChecksDone,
+    availabilityChecksFail,
+    setPaymentScheduleHasDefaultTypeSwitcher,
+    onLoanDetailsLoaded,
+  }: Params) => {
+    const setIsParentLoanProduct = createEvent<boolean>({ domain });
+    const $isParentLoanProduct = restore(setIsParentLoanProduct, false);
+
+    const setIsGrantParentLoanProduct = createEvent<boolean>({ domain });
+    const $isGrantParentLoanProduct = restore(
+      setIsGrantParentLoanProduct,
+      false,
+    );
+
+    const setEarlyRepaymentMinMaxDates =
+      createEvent<EarlyRepaymentMinMaxDates>({ domain });
+    const $earlyRepaymentMinMaxDates = restore(
+      setEarlyRepaymentMinMaxDates,
+      {},
+    );
+    const setOrderTypeFieldOptions = createEvent<SelectFieldOption[]>({
+      domain,
+    });
+    const $orderTypeFieldOptions = restore(
+      setOrderTypeFieldOptions,
+      earlyRepaymentOrderTypeOptions,
+    );
+
+    const setGrantTrancheFieldOptions = createEvent<SelectFieldOption[]>({
+      domain,
+    });
+    const $grantTrancheFieldOptions = createStore<SelectFieldOption[]>(
+      [],
+      { domain },
+    ).on(setGrantTrancheFieldOptions, (_, payload) => payload);
+
+    const setFundingSourceTypeFieldOptions = createEvent<SelectFieldOption[]>({
+      domain,
+    });
+    const $fundingSourceTypeFieldOptions = createStore<SelectFieldOption[]>(
+      fundingSourceTypeOptions,
+      { domain },
+    ).on(setFundingSourceTypeFieldOptions, (_, payload) => payload);
+
+    const getProductDetailsFx = attachGetRetailLoanProductDetailsFx({
+      $userId,
+      $clientId,
+      $productId,
+    });
+
+    const getArrangementDetailFx = attachGetFullArrangementDetailFx({
+      $userId,
+      $clientId,
+      $clientFullname,
+      $productId: $selectedRetailLoanProductId,
+      $productSystem: $selectedRetailLoanProductSystem,
+    });
+
+    const $productDetails = createStore<DetailDataResponse | null>(null, {
+      domain,
+    }).on(getProductDetailsFx.doneData, (_, payload) => payload ?? []);
+
+    const $arrangementDetails =
+      createStore<NewArrangementDetailResponseDto | null>(null, {
+        domain,
+      }).on(getArrangementDetailFx.doneData, (_, payload) => payload ?? null);
+
+    const $isStateSubsidSourceType =
+      operationForm.fields.fundingSourceType.$value.map(
+        (data) =>
+          data === (RetailLoanProductFundingSourceType.STATE_SUBSID as string),
+      );
+
+    const $isNotIndividualType = not(
+      $arrangementDetails.map(isPlanConditionTypeIndividual),
+    );
+
+    const getTrancheProductsDetailsFx = attachGetTrancheProductsDetailsFx({
+      $userId,
+      $clientId,
+    });
+
+    const $trancheProductsDetails = createStore<
+      TrancheDetailsReturnType[] | null
+    >(null, { domain }).on(
+      getTrancheProductsDetailsFx.doneData,
+      (_, payload) => payload ?? [],
+    );
+
+    const $trancheIds = $trancheProductsDetails.map(
+      (tranches) => tranches?.map((tranche) => tranche.id) ?? [],
+    );
+
+    const getLoanDetailsFx = attachGetLoanDetailsFx({
+      $userId,
+      $clientId,
+      $productNumber,
+    });
+
+    const $loanDetails = createStore<ProdProfileLoanDetailsResponse | null>(
+      null,
+      { domain },
+    ).on(getLoanDetailsFx.doneData, (_, payload) => payload ?? null);
+
+    const $tranchesBaseProductData = $trancheProductsDetails.map(
+      mapTranchesBaseProductData,
+    );
+
+    sample({
+      clock: startAvailabilityChecksAfterLock,
+      target: [getProductDetailsFx, getArrangementDetailFx],
+    });
+
+    sample({
+      clock: getProductDetailsFx.fail,
+      target: availabilityChecksFail.prepend(
+        () => 'Не удалось получить информацию о ЭКП',
+      ),
+    });
+
+    createAction({
+      clock: getProductDetailsFx.doneData,
+      source: $productId,
+      target: {
+        availabilityChecksFail,
+        getLoanDetailsFx,
+        getTrancheProductsDetailsFx,
+        setIsParentLoanProduct,
+        setIsGrantParentLoanProduct,
+        setPaymentScheduleHasDefaultTypeSwitcher,
+        setOrderTypeFieldOptions,
+      },
+      fn: (
+        {
+          availabilityChecksFail,
+          getLoanDetailsFx,
+          getTrancheProductsDetailsFx,
+          setIsParentLoanProduct,
+          setIsGrantParentLoanProduct,
+          setPaymentScheduleHasDefaultTypeSwitcher,
+          setOrderTypeFieldOptions,
+        },
+        productId,
+        productDetails,
+      ) => {
+        const activeStatusError =
+          validateRetailLoanProductStatusOnActive(productDetails);
+        const productTrancheRelationship = getProductTrancheRelationship({
+          productId,
+          productDetails,
+        });
+
+        let error: string | undefined;
+
+        if (productTrancheRelationship.isTranche) {
+          error =
+            'Выполнение операции невозможно. Экземпляр кредитного продукта не должен быть траншем.';
+        } else if (productTrancheRelationship.isParentLoanProduct) {
+          setIsParentLoanProduct(true);
+          setPaymentScheduleHasDefaultTypeSwitcher(false);
+
+          if (productTrancheRelationship.isGrantParentLoanProduct) {
+            setIsGrantParentLoanProduct(true);
+          }
+
+          const emptyProductTranchesError =
+            validateOnEmptyProductTranches(productDetails);
+
+          error = activeStatusError || emptyProductTranchesError;
+        } else {
+          error = activeStatusError;
+        }
+
+        if (error) {
+          availabilityChecksFail(error);
+        } else if (productTrancheRelationship.isParentLoanProduct) {
+          const trancheIds =
+            extractTrancheIdsFromProductDetails(productDetails);
+          getTrancheProductsDetailsFx(trancheIds);
+        } else {
+          getLoanDetailsFx();
+        }
+
+        if (isMilitaryMortgage(productDetails)) {
+          setOrderTypeFieldOptions(earlyRepaymentOrderTypeOptionsBasic);
+        }
+      },
+    });
+
+    sample({
+      clock: getTrancheProductsDetailsFx.fail,
+      target: availabilityChecksFail.prepend(
+        () =>
+          'Не удалось получить детальную информацию о траншах кредитного договора',
+      ),
+    });
+
+    createAction({
+      clock: getTrancheProductsDetailsFx.doneData,
+      target: {
+        availabilityChecksFail,
+        getLoanDetailsFx,
+      },
+      fn: ({ availabilityChecksFail, getLoanDetailsFx }, trancheProductsDetails) => {
+        const error = validateProductTranches(trancheProductsDetails);
+
+        if (error) {
+          availabilityChecksFail(error);
+        } else {
+          getLoanDetailsFx();
+        }
+      },
+    });
+
+    sample({
+      clock: getLoanDetailsFx.fail,
+      target: availabilityChecksFail.prepend(
+        () => 'Не удалось получить информацию о кредитном договоре',
+      ),
+    });
+
+    sample({
+      clock: getLoanDetailsFx.done,
+      target: onLoanDetailsLoaded,
+    });
+
+    sample({
+      clock: $isStateSubsidSourceType,
+      source: {
+        trancheProductsDetails: $trancheProductsDetails,
+        isGrantParentLoanProduct: $isGrantParentLoanProduct,
+      },
+      filter: ({ isGrantParentLoanProduct }) => isGrantParentLoanProduct,
+      fn: ({ trancheProductsDetails }, isStateSubsidSourceType) =>
+        buildTrancheSelectOptions(
+          trancheProductsDetails,
+          isStateSubsidSourceType,
+        ),
+      target: setGrantTrancheFieldOptions,
+    });
+
+    createAction({
+      clock: getLoanDetailsFx.done,
+      source: {
+        isParentLoanProduct: $isParentLoanProduct,
+        isGrantParentLoanProduct: $isGrantParentLoanProduct,
+        loanDetails: $loanDetails,
+        trancheProductsDetails: $trancheProductsDetails,
+        productDetails: $productDetails,
+      },
+      target: {
+        setEarlyRepaymentMinMaxDates,
+        setGrantTrancheFieldOptions,
+        setFundingSourceTypeFieldOptions,
+        availabilityChecksDone,
+      },
+      fn: (
+        {
+          setEarlyRepaymentMinMaxDates,
+          setFundingSourceTypeFieldOptions,
+          setGrantTrancheFieldOptions,
+          availabilityChecksDone,
+        },
+        {
+          isParentLoanProduct,
+          isGrantParentLoanProduct,
+          loanDetails,
+          trancheProductsDetails,
+          productDetails,
+        },
+      ) => {
+        const result = buildLoanDetailsCheckResult({
+          isParentLoanProduct,
+          isGrantParentLoanProduct,
+          loanDetails,
+          trancheProductsDetails,
+          productDetails,
+        });
+
+        if (result.grantTrancheFieldOptions) {
+          setGrantTrancheFieldOptions(result.grantTrancheFieldOptions);
+        }
+
+        if (result.fundingSourceTypeFieldOptions) {
+          setFundingSourceTypeFieldOptions(
+            result.fundingSourceTypeFieldOptions,
+          );
+        }
+
+        setEarlyRepaymentMinMaxDates(result.earlyRepaymentMinMaxDates);
+        availabilityChecksDone();
+      },
+    });
+
+    return {
+      $isParentLoanProduct,
+      $isGrantParentLoanProduct,
+      $earlyRepaymentMinMaxDates,
+      $orderTypeFieldOptions,
+      $grantTrancheFieldOptions,
+      $fundingSourceTypeFieldOptions,
+      $productDetails,
+      $arrangementDetails,
+      $trancheProductsDetails,
+      $trancheIds,
+      $loanDetails,
+      $tranchesBaseProductData,
+      $isStateSubsidSourceType,
+      $isNotIndividualType,
+      getProductDetailsFx,
+      getLoanDetailsFx,
+    };
+  },
+);
+
+//
+
+import type { Domain, EventCallable, Store } from 'effector';
+import {
+  combine,
+  createEffect,
+  createEvent,
+  createStore,
+  sample,
+} from 'effector';
+import { createAction } from 'effector-action';
+import type { Form } from 'effector-forms';
+import { and, or } from 'patronum';
+import { createVisibilityToggle, modelFactory } from '@vtb-rt11-acrp/shared';
+import type {
+  DetailDataResponse,
+  NewRequirementsListResponse,
+  ProdProfileLoanDetailsResponse,
+  RepaymentRequirementsLineResponseDto,
+} from '~/shared/api/types';
+import {
+  attachGetAccountOperationsFx,
+  attachGetRepaymentRequirementsFx,
+  attachGetRepaymentRequirementsLineFx,
+} from '../../api';
+import {
+  parseShortDateToDate,
+  validateAllAccountOperations,
+  validateAllProductDates,
+  validateAllRepaymentRequirements,
+} from '../../lib';
+import type { TrancheBaseProductItem } from '../../lib';
+import type {
+  OperationFormFields,
+  ValidateOrderParamsFxParams,
+} from '../../types';
+
+interface Params {
+  domain: Domain;
+  $userId: Store<string | null>;
+  $clientId: Store<string | null>;
+  $productId: Store<string | null>;
+  $productDetails: Store<DetailDataResponse | null>;
+  $loanDetails: Store<ProdProfileLoanDetailsResponse | null>;
+  $trancheIds: Store<string[]>;
+  $tranchesBaseProductData: Store<TrancheBaseProductItem[]>;
+  $isParentLoanProduct: Store<boolean>;
+  $isGrantParentLoanProduct: Store<boolean>;
+  $isNotIndividualType: Store<boolean>;
+  $selectedRegisterAccountType: Store<string>;
+  $isNeedOpenAccount47423: Store<boolean>;
+  setIsNeedOpenAccount47423Value: EventCallable<boolean>;
+  registerCellSelected: EventCallable<unknown>;
+  operationForm: Form<OperationFormFields>;
+  debouncedEarlyRepaymentDateChanged: EventCallable<unknown>;
+  resetAfterEarlyRepaymentDateChange: EventCallable<void>;
+  getOrdersFx: () => Promise<unknown>;
+}
+
+export const orderValidationModelFactory = modelFactory(
+  ({
+    domain,
+    $userId,
+    $clientId,
+    $productId,
+    $productDetails,
+    $loanDetails,
+    $trancheIds,
+    $tranchesBaseProductData,
+    $isParentLoanProduct,
+    $isGrantParentLoanProduct,
+    $isNotIndividualType,
+    $selectedRegisterAccountType,
+    $isNeedOpenAccount47423,
+    setIsNeedOpenAccount47423Value,
+    registerCellSelected,
+    operationForm,
+    debouncedEarlyRepaymentDateChanged,
+    resetAfterEarlyRepaymentDateChange,
+    getOrdersFx,
+  }: Params) => {
+    const hasAccountOperationsOnEarlyRepaymentDateWarningVisibility =
+      createVisibilityToggle({
+        domain,
+        initial: false,
+      });
+
+    const getRepaymentRequirementsFx = attachGetRepaymentRequirementsFx({
+      $clientId,
+      $productId,
+      $earlyRepaymentDate: operationForm.fields.earlyRepaymentDate.$value,
+    });
+
+    const $requirements =
+      createStore<NewRequirementsListResponse | null>(null, { domain }).on(
+        getRepaymentRequirementsFx.doneData,
+        (_, payload) => payload ?? null,
+      );
+
+    const getRepaymentRequirementsLineFx =
+      attachGetRepaymentRequirementsLineFx({
+        $userId,
+        $clientId,
+        $productId,
+        $operationDate: operationForm.fields.earlyRepaymentDate.$value,
+        $productDetails,
+      });
+
+    const $requirementsLine =
+      createStore<RepaymentRequirementsLineResponseDto | null>(null, {
+        domain,
+      }).on(
+        getRepaymentRequirementsLineFx.doneData,
+        (_, payload) => payload ?? null,
+      );
+
+    const getAccountOperationsFx = attachGetAccountOperationsFx({
+      $clientId,
+      $earlyRepaymentDate: operationForm.fields.earlyRepaymentDate.$value,
+    });
+
+    const validateOrderParams = createEvent<void>({ domain });
+    const validateOrderParamsFx = createEffect(
+      async ({
+        productId,
+        trancheIds,
+        grantTrancheId,
+        tranchesBaseProductData,
+        isParentLoanProduct,
+        isGrantParentLoanProduct,
+        earlyRepaymentDate,
+        loanDetails,
+        selectedRegisterType,
+        isNeedOpenAccount47423,
+      }: ValidateOrderParamsFxParams) => {
+        const productsDatesValidationResult = validateAllProductDates({
+          isGrantParentLoanProduct,
+          isParentLoanProduct,
+          grantTrancheId,
+          tranchesBaseProductData,
+          loanDetails,
+          earlyRepaymentDate,
+        });
+
+        if (!productsDatesValidationResult.valid) {
+          throw new Error(productsDatesValidationResult.error);
+        }
+
+        // Проверяем наличие заявок на ЧДП/ПДП в процессе
+        const orders = await getOrdersFx().then(
+          (res: any) =>
+            res?.data?.orders?.filter(
+              (order: { status: string }) =>
+                order.status === 'CREATED' ||
+                order.status === 'PROCESSING',
+            ) ?? [],
+        );
+
+        if (orders.length > 0) {
+          throw new Error(
+            'По договору есть неотмененные заявки позднее текущей даты. Для отмены заявки на исполнении поле "Основание операции" является обязательным для заполнения.',
+          );
+        }
+
+        // Проверяем наличие требований
+        const requirements = isParentLoanProduct
+          ? null
+          : await getRepaymentRequirementsFx();
+        const requirementsLine = isParentLoanProduct
+          ? await getRepaymentRequirementsLineFx()
+          : null;
+
+        const requirementsValidationResult = validateAllRepaymentRequirements({
+          isParentLoanProduct,
+          requirements,
+          requirementsLine,
+          selectedRegisterType,
+          isNeedOpenAccount47423,
+        });
+
+        if (!requirementsValidationResult.valid) {
+          throw new Error(requirementsValidationResult.error);
+        }
+
+        // Проверяем продуктовые операции
+        const {
+          validationResult: accountOperationsValidationResult,
+          foundAccountOperationOnEarlyRepaymentDate,
+        } = await validateAllAccountOperations({
+          productId,
+          trancheIds,
+          grantTrancheId,
+          isGrantParentLoanProduct,
+          isParentLoanProduct,
+          earlyRepaymentDate,
+          getAccountOperations: (id) => getAccountOperationsFx(id),
+        });
+
+        if (!accountOperationsValidationResult.valid) {
+          throw new Error(accountOperationsValidationResult.error);
+        }
+
+        return {
+          foundAccountOperationOnEarlyRepaymentDate,
+        };
+      },
+    );
+
+    const $isOrderParamsValidationInProgress = validateOrderParamsFx.pending;
+
+    const $isEarlyRepaymentDateDisabled = or(
+      $isOrderParamsValidationInProgress,
+      and($isGrantParentLoanProduct, not(operationForm.fields.grantTranche.$value)),
+    );
+
+    const setValidationError = createEvent<string>({ domain });
+    const $validationError = createStore<string>('', { domain })
+      .on(validateOrderParamsFx.failData, (_, payload) => payload.message)
+      .on(setValidationError, (_, payload) => payload);
+
+    const $hasValidationError = $validationError.map(Boolean);
+
+    const setIsOrderParamsValidated = createEvent<boolean>({ domain });
+    const $isOrderParamsValidated = createStore<boolean>(false, { domain })
+      .on(validateOrderParamsFx, () => false)
+      .on(validateOrderParamsFx.done, () => true)
+      .on(setIsOrderParamsValidated, (_, payload) => payload);
+
+    const $fundingSourceTypeValid = combine(
+      {
+        isLegalEntity: $isNotIndividualType,
+        hasValue: operationForm.fields.fundingSourceType.$value.map(Boolean),
+      },
+      ({ isLegalEntity, hasValue }) => !isLegalEntity || hasValue,
+    );
+
+
+    const setEarlyRepaymentDateLastValue = createEvent<Date | null>({
+      domain,
+    });
+    const $earlyRepaymentDateLastValue = createStore<Date | null>(null, {
+      domain,
+    }).on(setEarlyRepaymentDateLastValue, (_, payload) => payload);
+
+    createAction({
+      clock: debouncedEarlyRepaymentDateChanged,
+      source: {
+        isValid: operationForm.fields.earlyRepaymentDate.$isValid,
+        currentEarlyRepaymentDate:
+          operationForm.fields.earlyRepaymentDate.$value.map(
+            parseShortDateToDate,
+          ),
+        previousEarlyRepaymentDate: $earlyRepaymentDateLastValue,
+        productId: $productId,
+        trancheIds: $trancheIds,
+        grantTrancheId: operationForm.fields.grantTranche.$value,
+        tranchesBaseProductData: $tranchesBaseProductData,
+        isParentLoanProduct: $isParentLoanProduct,
+        isGrantParentLoanProduct: $isGrantParentLoanProduct,
+        loanDetails: $loanDetails,
+        selectedRegisterType: $selectedRegisterAccountType,
+        isNeedOpenAccount47423: $isNeedOpenAccount47423,
+      },
+      target: {
+        validateOrderParamsFx,
+        resetAfterEarlyRepaymentDateChange,
+        setEarlyRepaymentDateLastValue,
+      },
+      fn: (
+        {
+          validateOrderParamsFx,
+          resetAfterEarlyRepaymentDateChange,
+          setEarlyRepaymentDateLastValue,
+        },
+        {
+          isValid,
+          currentEarlyRepaymentDate,
+          previousEarlyRepaymentDate,
+          productId,
+          trancheIds,
+          grantTrancheId,
+          tranchesBaseProductData,
+          isParentLoanProduct,
+          isGrantParentLoanProduct,
+          loanDetails,
+          selectedRegisterType,
+          isNeedOpenAccount47423,
+        },
+      ) => {
+        const isEarlyRepaymentDateChanged =
+          isValid &&
+          currentEarlyRepaymentDate.getTime() !==
+            previousEarlyRepaymentDate?.getTime();
+
+        if (isEarlyRepaymentDateChanged) {
+          resetAfterEarlyRepaymentDateChange();
+          setEarlyRepaymentDateLastValue(currentEarlyRepaymentDate);
+
+          validateOrderParamsFx({
+            productId,
+            trancheIds,
+            grantTrancheId,
+            tranchesBaseProductData,
+            isParentLoanProduct,
+            isGrantParentLoanProduct,
+            earlyRepaymentDate: currentEarlyRepaymentDate,
+            loanDetails,
+            selectedRegisterType,
+            isNeedOpenAccount47423,
+          });
+        }
+      },
+    });
+
+    sample({
+      clock: operationForm.fields.grantTranche.set,
+      source: {
+        earlyRepaymentDate: operationForm.fields.earlyRepaymentDate.$value,
+        isEarlyRepaymentDateValid:
+          operationForm.fields.earlyRepaymentDate.$isValid,
+      },
+      filter: ({ earlyRepaymentDate, isEarlyRepaymentDateValid }) =>
+        Boolean(earlyRepaymentDate && isEarlyRepaymentDateValid),
+      target: validateOrderParams,
+    });
+
+    sample({
+      clock: validateOrderParams,
+      source: {
+        earlyRepaymentDate:
+          operationForm.fields.earlyRepaymentDate.$value.map(
+            parseShortDateToDate,
+          ),
+        productId: $productId,
+        trancheIds: $trancheIds,
+        grantTrancheId: operationForm.fields.grantTranche.$value,
+        tranchesBaseProductData: $tranchesBaseProductData,
+        isParentLoanProduct: $isParentLoanProduct,
+        isGrantParentLoanProduct: $isGrantParentLoanProduct,
+        loanDetails: $loanDetails,
+        selectedRegisterType: $selectedRegisterAccountType,
+        isNeedOpenAccount47423: $isNeedOpenAccount47423,
+      },
+      target: validateOrderParamsFx,
+    });
+
+    sample({
+      clock: validateOrderParamsFx.doneData,
+      filter: ({ foundAccountOperationOnEarlyRepaymentDate }) =>
+        foundAccountOperationOnEarlyRepaymentDate,
+      target: hasAccountOperationsOnEarlyRepaymentDateWarningVisibility.show,
+    });
+
+    createAction({
+      clock: [setIsNeedOpenAccount47423Value, registerCellSelected],
+      source: {
+        isParentLoanProduct: $isParentLoanProduct,
+        requirements: $requirements,
+        requirementsLine: $requirementsLine,
+        selectedRegisterType: $selectedRegisterAccountType,
+        isNeedOpenAccount47423: $isNeedOpenAccount47423,
+      },
+      target: setValidationError,
+      fn: (
+        { setValidationError },
+        {
+          isParentLoanProduct,
+          requirements,
+          requirementsLine,
+          selectedRegisterType,
+          isNeedOpenAccount47423,
+        },
+      ) => {
+        const requirementsValidationResult = validateAllRepaymentRequirements({
+          isParentLoanProduct,
+          requirements,
+          requirementsLine,
+          selectedRegisterType,
+          isNeedOpenAccount47423,
+        });
+
+        if (!requirementsValidationResult.valid) {
+          setValidationError(requirementsValidationResult.error);
+        }
+      },
+    });
+
+    return {
+      hasAccountOperationsOnEarlyRepaymentDateWarningVisibility,
+      $isOrderParamsValidationInProgress,
+      $isEarlyRepaymentDateDisabled,
+      $validationError,
+      $hasValidationError,
+      $isOrderParamsValidated,
+      $fundingSourceTypeValid,
+    };
+  },
+);
+
+
+
+
 
