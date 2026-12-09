@@ -51,3 +51,5 @@ export const attachGetFullArrangementDetailFx = ({
     return await getArrangementDetailFx(undefined);
   });
 };
+
+jj
