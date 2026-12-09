@@ -1,6 +1,11 @@
-Посмотрел спеку и исходники Effector — технической разницы между $store.map(fn) и combine($store, fn) для одного стора нет никакой: оба создают одинаковый derived Store, одинаково батчатся и не триггерят лишних обновлений.
-В доке combine указан как preferred чисто стилистически — чтобы все производные сторы в проекте выглядели одинаково и их было проще расширять, если добавится второй стор.
-Итог:
-1. В линтер (даже в warn) это точно не тащим, чтобы не замусоривать IDE на 80% кодовой базы.
-2. В ревью замечания за .map() на одном сторе не пишем — для одного значения $store.map() читается даже лаконичнее.
-3. combine оставляем как стандарт для склейки 2+ сторов (или для одного, если логика вот-вот расширится).
+
+const newRateBenefits = rateBenefits.filter((row) => !row.id);
+
+const getBenefitDate = (field: 'startDate' | 'endDate') => {
+  if (!newRateBenefits.length) return undefined;
+
+  return newRateBenefits.find((row) => row[field])?.[field] ?? editedInterestRate?.[field];
+};
+
+const startDate = getBenefitDate('startDate');
+const endDate = getBenefitDate('endDate');
