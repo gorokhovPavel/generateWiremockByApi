@@ -1,25 +1,44 @@
-const isAdd = editOperation === DataTableV2RowOperation.ADD;
+### 🚨 Критично (блокирует мердж)
 
-const retailLoanInterestRateBenefits = rateBenefits.map(
-  ({ id, name, status, subType, type, value, periodType, startDate, endDate }) => ({
-    id: isAdd ? undefined : id,
-    name,
-    status,
-    subType,
-    type,
-    periodType: periodType ? periodType : undefined,
-    value: value ? parseFloat(value as unknown as string) : undefined,
-    startDate: startDate ? startDate : isAdd ? undefined : null,
-    endDate: endDate ? endDate : isAdd ? undefined : null,
-  })
-);
+#### 1. Потенциальный краш в рантайме при невалидном `task-id`
+* **Где:** `ui.tsx` (строки 52–74)
+* **Суть:** Если в URL придёт неизвестный `task-id` (которого нет в `mapping`), `getTaskTypeCodeFromCaseId` вернёт `null`. При этом условие `ermOpsNextTaskIdFromPath !== null` (строка 63) всё равно сработает, и на 73-й строке приложение упадёт при попытке прочитать `mapping[null].uiName`.
+* **Что сделать:** Завязать условие рендера шапки на наличие `taskTypeCode` (или `Component`), а не на `ermOpsNextTaskIdFromPath`.
 
-//
+#### 2. Объявление компонента `TaskTable` внутри `TaskHandlingDevWrapper`
+* **Где:** `ui.tsx` (строка 85)
+* **Суть:** `TaskTable` объявлен внутри тела родительского компонента. В React это антипаттерн: при каждом рендере `TaskHandlingDevWrapper` компонент таблицы создаётся заново, из-за чего будет сбрасываться его внутренний `useState` (выбранный фильтр в селекте) и пересоздаваться DOM.
+* **Что сделать:** Вынести `TaskTable` на верхний уровень файла (или в отдельный компонент рядом).
 
-const retailLoanInterestRate = removeUndefined({
-  number: hasNewRateBenefits ? undefined : editedInterestRate?.number ?? undefined,
-  startDate: editedInterestRate?.startDate ?? undefined,
-  endDate: editedInterestRate?.endDate ?? undefined,
-  // строки 65–79 оставляешь без изменений
-  retailLoanInterestRateBenefits,
-});
+---
+
+### ⚠️ Важно (стоит поправить до мерджа)
+
+#### 3. Неактуальный `location.search` при SPA-навигации
+* **Где:** `ui.tsx` (строки 16–17)
+* **Суть:** `new URLSearchParams(location.search)` читается напрямую из глобального `window.location` в момент рендера. В Effector-приложении при смене query-параметров без перезагрузки страницы компонент может не отреагировать на изменение или взять старое значение.
+* **Что сделать:** Брать `task-id` реактивно из стора роутера (`routingModel`), раз `useUnit` в компоненте уже подключён.
+
+#### 4. Опечатка в названии свойства `enityType`
+* **Где:** `ui.tsx` (строки 86, 93)
+* **Суть:** Пропущена буква `t` (`enityType` вместо `entityType`).
+* **Что сделать:** Поправить опечатку здесь и в исходной типизации / `constants`, если она тянется оттуда.
+
+---
+
+### 💡 Минор / На подумать (не блокирует, но сделает код чище)
+
+#### 5. Разделение ответственности (декомпозиция)
+* **Где:** `ui.tsx` (строки 30–44 и 85–149)
+* **Суть:** В одном файле смешаны логика роутинга, таблица со своим стейтом и чистая функция поиска.
+* **Что сделать:** Вынести хелпер `getTaskTypeCodeFromCaseId` в `utils`/`lib`, а `TaskTable` — в отдельный файл.
+
+#### 6. Семантика кликабельных элементов
+* **Где:** `styled.ts` (строки 51–61)
+* **Суть:** `CaseLink` и `MyTasksLink` стилизованы как `styled.a`, но работают через `onClick` без атрибута `href`.
+* **Что сделать:** Либо заменить на компонент `<Link>` из роутера, либо стилизовать `styled.button`, чтобы не ломать доступность и стандартное поведение ссылок (например, открытие в новой вкладке).
+
+#### 7. Обращение к `task.cases[0]`
+* **Где:** `ui.tsx` (строки 35, 126)
+* **Суть:** Жёстко берётся только нулевой элемент массива `cases`. Если в массиве появится второй объект, он проигнорируется.
+* **Что сделать:** Если там по контракту всегда один объект-словарь, лучше типизировать `cases` как объект, а не массив (или проходиться по всем элементам).
