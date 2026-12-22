@@ -1,63 +1,46 @@
-{
-  "request": {
-    "method": "GET",
-    "urlPath": "/v1/guaranteedRate/detail",
-    "queryParameters": {
-      "number": {
-        "equalTo": "V625/0000-0009999"
-      }
-    }
-  },
-  "response": {
-    "status": 200,
-    "headers": {
-      "Content-Type": "application/json"
-    },
-    "bodyFileName": "guaranteedRateDetail.success.json"
-  }
-}
-
-//
-
-{
-  "data": {
-    "additionalServices": {
-      "closeDate": "1970-01-01",
-      "expirationDate": "1970-01-01",
-      "id": "2550438c-c922-4670-8be1-70f5111709ab",
-      "isContract": false,
-      "isPackage": false,
-      "openDate": "1970-01-01",
-      "productInstanceId": "aec222a1-48ed-47ca-a81b-d01a4e91a745",
-      "rates": [
-        {
-          "rate": {
-            "denominator": 100,
-            "numerator": 1690
-          },
-          "type": "TECHNICAL"
-        }
-      ],
-      "revocationInfo": "Выход на просрочку 17.11.2024",
-      "scheme": "RENEWABLE",
-      "serviceParameters": {
-        "commissionAmount": {
-          "amount": "19500",
-          "currency": "RUB"
-        }
+"conditions": [
+  {
+    "id": "1ccf2df3-67be-46f9-ae49-e0e2d89417f1",
+    "name": "Страховой репрайс. Активация дисконта",
+    "triggers": [
+      {
+        "id": "556e5a43-cdd0-4c83-b679-99a0434fa4d3",
+        "name": "Переключение страхового дисконта",
+        "status": "ACTIVE",
+        "isContinueTracking": true
       },
-      "status": "SUSPENDED",
-      "type": "GUARANTEED_RATE"
-    },
-    "closeDate": "1970-01-01",
-    "guaranteedRateAmount": 123.45,
-    "migrationDate": "1970-01-01",
-    "openDate": "1970-01-01"
+      {
+        "id": "1eddb3eb-3bf9-4b2f-9ec5-5142493e2003",
+        "name": "Страхование жизни",
+        "status": "ACTIVE",
+        "isContinueTracking": true
+      },
+      {
+        "id": "ff6e1acc-a3f0-4d03-bb1e-c6843f02b50e",
+        "name": "Страхование недвижимости",
+        "status": "SUSPENDED_UPON_REQUEST",
+        "isContinueTracking": true
+      }
+    ],
+    "status": "SUSPENDED_UPON_REQUEST",
+    "periodicity": [
+      {
+        "id": "0f2811e3-588f-4e6c-b1ac-8dacccd07fbf",
+        "value": "01.08.yyyy"
+      }
+    ]
   },
-  "status": {
-    "bcode": "string",
-    "eid": "string",
-    "generator": "string",
-    "message": "string"
+  {
+    "id": "e5cef231-36d9-4304-90aa-5a15741edac7",
+    "name": "Трудоустройство_test",
+    "triggers": [
+      {
+        "id": "548ba75f-f8bb-4fbc-8b45-03a38b178b1d",
+        "name": "Включение штрафной ставки",
+        "status": "INACTIVE",
+        "isContinueTracking": false
+      }
+    ],
+    "status": "INACTIVE"
   }
-}
+],
