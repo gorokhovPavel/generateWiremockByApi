@@ -1,12 +1,16 @@
-export const TableContainer = styled.div<Params>`
-  min-height: 0;
-  overflow: hidden;
-  height: ${(p) => {
-    if (p.$rowsCount < MAX_ROWS_LENGTH) {
-      return 'auto'; // Если строк мало (до лимита) — подстраивается под контент
-    }
-    return p.$shouldLimitHeight
-      ? '518px' // Для вкладок с формой сверху
-      : 'calc(100vh - 340px)'; // Для агрегированного графика — тянется до низа экрана
-  }};
-`;
+"@typescript-eslint/eslint-plugin": "^8.19.0",
+"@typescript-eslint/parser": "^8.19.0",
+"eslint": "8.57.1",
+"eslint-config-airbnb": "19.0.4",
+"eslint-config-prettier": "^9.1.0",
+"eslint-import-resolver-typescript": "^3.7.0",
+"eslint-plugin-boundaries": "^4.2.2",
+"eslint-plugin-effector": "0.15.0",
+"eslint-plugin-import": "^2.31.0",
+"eslint-plugin-jest": "^28.9.0",
+"eslint-plugin-jsx-a11y": "^6.10.2",
+"eslint-plugin-local-rules": "1.3.2",
+"eslint-plugin-prettier": "^5.2.1",
+"eslint-plugin-react": "^7.37.2",
+"eslint-plugin-react-hooks": "^4.6.2",
+"eslint-plugin-testing-library": "^6.4.0",
