@@ -1,16 +1,54 @@
-1. Найти в коде: const today = (в начале файла validateAvailability.test.ts)
-markdown
-Чтобы тест не флакал на границе суток, лучше заморозить системное время через `vi.useFakeTimers().setSystemTime(...)`.
-Используйте код с осторожностью.
-2. Найти в коде: it('accepts MilitaryNortege product type' (строка 76)
-markdown
-Опечатка в названии теста: `MilitaryMortgage`.
-Используйте код с осторожностью.
-3. Найти в коде: .toContain('при включении в НИС') (строки 82, 88, 93, 102, 117, 129)
-markdown
-Лучше импортировать константы ошибок (`NIS_INCLUDED_ERROR`, `EARLY_REQUISITION_ERROR` и т.д.) и проверять строго через `.toBe(ERROR_CONST)` вместо хардкода кусков строк (в 129-й строке сейчас обрезано `'срочного истребования'`).
-Используйте код с осторожностью.
-4. Найти в коде: it('ignores expired early requisition' (строка 144)
-markdown
-Стоит добавить граничный кейс на `expirationTime: toIso(today)` — в день истечения распоряжение ещё считается активным и должно возвращать ошибку.
-Используйте код с осторожностью.
+export const RetailLoanProductPaymentSchedule = modelView(
+  retailLoanProductPaymentScheduleModelFactory,
+  ({ model, containerActionsId, shouldLimitHeight = false }) => {
+    const hasDefaultTypeSwitcher = useUnit(model.$hasDefaultTypeSwitcher);
+    // Остальные useUnit, которые у вас выше в компоненте (isPaymentScheduleDate, hasInfo, rowsCount и т.д.)
+
+    const tableModel = isPaymentScheduleDate
+      ? model.paymentScheduleByDateModel.tableModel
+      : model.paymentScheduleBySubAccountsModel.tableModel;
+
+    return (
+      <>
+        {hasDefaultTypeSwitcher && (
+          <Row>
+            <div />
+            <FillWidthSpacer />
+            <PaymentScheduleTypeSwitcher model={model} />
+          </Row>
+        )}
+
+        {hasInfo && (
+          <DataGrid
+            items={infoDataGridItems}
+            withSkeletons
+            loading={isDataPending}
+          />
+        )}
+
+        <S.TableContainer
+          $rowsCount={rowsCount}
+          $shouldLimitHeight={shouldLimitHeight}
+        >
+          <DataTable.View
+            model={tableModel}
+            customControlsContainerId={containerActionsId}
+          />
+        </S.TableContainer>
+      </>
+    );
+  }
+);
+
+//
+
+interface TableContainerProps {
+  $rowsCount: number;
+  $shouldLimitHeight: boolean;
+}
+
+export const TableContainer = styled.div<TableContainerProps>`
+  min-height: 0;
+  height: ${(p) =>
+    p.$shouldLimitHeight && p.$rowsCount >= MAX_ROWS_LENGTH ? '518px' : 'auto'};
+`;
