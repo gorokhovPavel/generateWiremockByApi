@@ -52,3 +52,40 @@ sample({
         ]),
     target: $optionsList,
 });
+
+
+//
+
+const newOptionsList: string[] = hasOptionsInList
+    ? optionsList.filter(
+          (option) =>
+              option !== data &&
+              !optionChildrensValues.includes(option as StartPoolsCancelProcessRequestStepsEnum)
+      )
+    : [...optionsList, data, ...optionChildrensValues];
+
+/
+
+const resultSet = new Set(newOptionsList);
+
+optionsWithChildren.forEach((option) => {
+    const isAllChildrenChecked =
+        Boolean(option.childrens?.length) &&
+        option.childrens!.every((children) => resultSet.has(children.value));
+
+    if (isAllChildrenChecked) {
+        resultSet.add(option.value);
+    } else {
+        resultSet.delete(option.value);
+    }
+});
+
+return [...resultSet];
+
+/
+
+fn: () =>
+    testingOptions.flatMap((option) => [
+        option.value,
+        ...(option.childrens?.map((item) => item.value) ?? []),
+    ]),
