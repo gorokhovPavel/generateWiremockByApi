@@ -1,53 +1,18 @@
-"retailLoanProductInstance": {
-  "amount": {
-    "value": 1200000,
-    "currency": "RUB"
-  },
-  "arrangements": {
-    "retailLoanProductInstanceNisArrangement": []
-  },
-  "issueTime": "2023-06-16 00:00:00",
-  "lifeSpan": {
-    "effectiveTime": "2023-06-16 00:00:00",
-    "expirationTime": "2025-06-16 00:00:00"
-  },
-  "number": "V625/0000-0009999",
-  "productCode": "ВСТАВЬ_СЮДА_КОД_ИЗ_kvuGrantProductCodes",
-  "relatedProducts": [
-    {
-      "productInstance": {
-        "id": "7347e46e-eed2-46ef-8d68-2b20c1b65e7c",
-        "system": "PPCF"
-      },
-      "type": "Tranche"
-    },
-    {
-      "productInstance": {
-        "id": "9c4baf18-19d0-4b8c-a355-720b6f521b17",
-        "system": "PPCF"
-      },
-      "type": "Tranche"
-    },
-    {
-      "productInstance": {
-        "id": "30e415bb-a63d-4de7-b410-57d80654e0e0",
-        "system": "ACRP"
-      },
-      "type": "Parent"
-    },
-    {
-      "productInstance": {
-        "id": "test-id-3",
-        "system": "CACF2"
-      }
-    },
-    {
-      "productInstance": {
-        "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-        "system": "OBUF"
-      },
-      "type": "SecurityAgreement"
-    }
-  ],
-  "status": "Active"
-}
+## - 24.12.2026
+
+### Изменено
+- зависимости:
+  - обновлена версия библиотеки `axios` с `1.18.0` до `1.23.0`
+  - обновлена версия библиотеки `lodash` с `4.18.0` до `4.18.1`
+  - зафиксирована точная версия библиотеки `lodash-es` (`4.18.1` вместо `^4.18.1`)
+  - обновлена версия библиотеки `new-bff-api-version` (`@vtb-rtll-acrp/bff-api`) с `3.206.0` до `3.210.0`
+  - обновлена версия библиотеки `react-router` с `6.28.2` до `6.30.0`
+  - обновлена версия библиотеки `react-router-dom` с `6.28.2` до `6.30.0`
+  - зафиксирована точная версия библиотеки `eslint-plugin-import` (`2.27.5` вместо `^2.27.5`)
+  - обновлена версия библиотеки `jsdom` с `20.0.3` до `25.0.0`
+  - обновлена версия библиотеки `jsonpath-plus` с `10.3.0` до `11.0.1`
+  - обновлена версия библиотеки `svgo` с `^3.3.4` до `^3.3.5`
+  - обновлена версия библиотеки `vite` с `^6.4.3` до `^6.4.6`
+  - обновлена и зафиксирована версия библиотеки `vitest` с `^3.2.6` до `3.2.7`
+  - очищена секция `overrides` от устаревших зависимостей: `axios` (`1.18.0`), `serialize-javascript`, `braces`, `socket.io-parser`, `glob-parent`, `js-cookie`, `micromatch`
+  - версия `axios` в `overrides` привязана к основной зависимости (`$axios`)
