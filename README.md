@@ -1,91 +1,36 @@
-sample({
-    clock: setOptionsList,
-    source: $optionsList,
-    fn: (optionsList, data) => {
-        const currentOption = testingOptions.find((option) => option.value === data);
-        const optionChildrensValues = currentOption?.childrens?.map((item) => item.value) ?? [];
-
-        const hasOptionsInList = optionsList.some(
-            (option) =>
-                option === data ||
-                optionChildrensValues.includes(option as StartPoolsCancelProcessRequestStepsEnum)
-        );
-
-        const newOptionsList: string[] = hasOptionsInList
-            ? optionsList.filter(
-                  (option) =>
-                      option !== data &&
-                      !optionChildrensValues.includes(option as StartPoolsCancelProcessRequestStepsEnum)
-              )
-            : [...optionsList, data, ...optionChildrensValues];
-
-        const resultSet = new Set(newOptionsList);
-
-        optionsWithChildren.forEach((option) => {
-            const isAllChildrenChecked = option.childrens?.every((children) =>
-                resultSet.has(children.value)
-            );
-
-            if (isAllChildrenChecked) {
-                resultSet.add(option.value);
-            } else {
-                resultSet.delete(option.value);
-            }
-        });
-
-        return [...resultSet];
+"relatedProducts": [
+  {
+    "productInstance": {
+      "id": "7347e46e-eed2-46ef-8d68-2b20c1b65e7c",
+      "system": "PPCF"
     },
-    target: $optionsList,
-});
-
-sample({
-    clock: unselectAllOptions,
-    target: $optionsList.reinit,
-});
-
-sample({
-    clock: selectAllOptions,
-    fn: () =>
-        testingOptions.flatMap((option) => [
-            option.value,
-            ...(option.childrens?.map((item) => item.value) ?? []),
-        ]),
-    target: $optionsList,
-});
-
-
-//
-
-const newOptionsList: string[] = hasOptionsInList
-    ? optionsList.filter(
-          (option) =>
-              option !== data &&
-              !optionChildrensValues.includes(option as StartPoolsCancelProcessRequestStepsEnum)
-      )
-    : [...optionsList, data, ...optionChildrensValues];
-
-/
-
-const resultSet = new Set(newOptionsList);
-
-optionsWithChildren.forEach((option) => {
-    const isAllChildrenChecked =
-        Boolean(option.childrens?.length) &&
-        option.childrens!.every((children) => resultSet.has(children.value));
-
-    if (isAllChildrenChecked) {
-        resultSet.add(option.value);
-    } else {
-        resultSet.delete(option.value);
+    "type": "Tranche"
+  },
+  {
+    "productInstance": {
+      "id": "9c4baf18-19d0-4b8c-a355-720b6f521b17",
+      "system": "PPCF"
+    },
+    "type": "Tranche"
+  },
+  {
+    "productInstance": {
+      "id": "СЮДА_ВСТАВЬ_ROOT_PRODUCT_ID",
+      "system": "ACRP"
+    },
+    "type": "Parent"
+  },
+  {
+    "productInstance": {
+      "id": "test-id-3",
+      "system": "CACF2"
     }
-});
-
-return [...resultSet];
-
-/
-
-fn: () =>
-    testingOptions.flatMap((option) => [
-        option.value,
-        ...(option.childrens?.map((item) => item.value) ?? []),
-    ]),
+  },
+  {
+    "productInstance": {
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "system": "OBUF"
+    },
+    "type": "SecurityAgreement"
+  }
+]
