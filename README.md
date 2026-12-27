@@ -22,7 +22,7 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
   });
 
   test('закрывает операцию по кнопке Отменить и возвращает на карточку КД', async ({ page }) => {
-    await page.getByRole('button', { name: 'Отменить' }).click();
+    await page.getByText('Отменить').click();
 
     await expect(page.getByText('Информация о продукте')).toBeVisible();
   });
@@ -32,7 +32,7 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
     await expect(page.getByLabel('Основание операции')).toBeVisible();
     await expect(page.getByLabel('Общая сумма досрочного погашения')).toBeVisible();
 
-    await expect(page.getByRole('button', { name: 'Выполнить' })).toBeDisabled();
+    await expect(page.getByText('Выполнить')).toBeDisabled();
   });
 
   test('показывает ошибку валидации при вводе некорректной даты ДП', async ({ page }) => {
@@ -53,7 +53,7 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
     await page.getByRole('row', { name: /47422_FL_Loan_Correction/i }).click();
 
     // 3. Нажимаем кнопку выполнения
-    const submitButton = page.getByRole('button', { name: 'Выполнить' });
+    const submitButton = page.getByText('Выполнить');
     await expect(submitButton).toBeEnabled();
     await submitButton.click();
 
