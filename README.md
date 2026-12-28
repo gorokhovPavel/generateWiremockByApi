@@ -149,3 +149,4 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
     await expect(page.getByText('Информация о продукте')).toBeVisible();
   });
 });
+
