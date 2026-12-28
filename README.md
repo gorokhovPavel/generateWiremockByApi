@@ -1,23 +1,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import SwaggerParser from '@apidevtools/swagger-parser';
-import { JSONSchemaFaker } from 'json-schema-faker';
+import { generate as generateFake } from 'json-schema-faker';
 
 const YAML_PATH = path.resolve('wiremock/api-docs.yaml');
 const ROOT_MAPPINGS_DIR = path.resolve('wiremock/mappings');
 const ROOT_FILES_DIR = path.resolve('wiremock/__files');
 const GEN_MAPPINGS_DIR = path.resolve('wiremock/mappings/generated');
 const GEN_FILES_DIR = path.resolve('wiremock/__files/generated');
+const REPORT_PATH = path.resolve('wiremock/generation-report.md');
 
-JSONSchemaFaker.option({
+const JSF_OPTIONS = {
   useExamplesValue: true,
   useDefaultValue: true,
   alwaysFakeOptionals: true,
   minItems: 2,
   maxItems: 3,
-  failOnInvalidFormat: false,
+  maxDepth: 5,
+  refDepthMax: 3,
+  failOnInvalidTypes: false,
   fillProperties: false,
-});
+};
 
 function normalizeUrl(rawPath) {
   const v1Index = rawPath.indexOf('/v1/');
@@ -42,53 +45,38 @@ function makeFileName(method, cleanPath) {
 
 const isPlainObject = (val) => val !== null && typeof val === 'object' && !Array.isArray(val);
 
-/**
- * Строгий мерж по схеме:
- * - Ключи берутся ТОЛЬКО из fresh (удалённые в Swagger поля исчезают)
- * - Значения сохраняются из existing (если ключ там был)
- * - Новые ключи берутся из fresh
- */
 function syncWithSchema(fresh, existing, diffLog = [], currentPath = '') {
-  // 1. Если в схеме объект — идём строго по его ключам
   if (isPlainObject(fresh)) {
     const result = {};
     const safeExisting = isPlainObject(existing) ? existing : {};
 
-    // Логируем удалённые поля
     for (const oldKey of Object.keys(safeExisting)) {
       if (!(oldKey in fresh)) {
-        diffLog.push(`  [-] Удалено: ${currentPath ? `${currentPath}.${oldKey}` : oldKey}`);
+        diffLog.push(`  [-] Удалено поле: ${currentPath ? `${currentPath}.${oldKey}` : oldKey}`);
       }
     }
 
-    // Собираем актуальные поля
     for (const key of Object.keys(fresh)) {
       const nextPath = currentPath ? `${currentPath}.${key}` : key;
       if (key in safeExisting) {
         result[key] = syncWithSchema(fresh[key], safeExisting[key], diffLog, nextPath);
       } else {
-        diffLog.push(`  [+] Добавлено: ${nextPath}`);
+        diffLog.push(`  [+] Добавлено поле: ${nextPath}`);
         result[key] = fresh[key];
       }
     }
     return result;
   }
 
-  // 2. Если в схеме массив — обновляем каждый существующий элемент по шаблону fresh[0]
   if (Array.isArray(fresh)) {
-    if (!Array.isArray(existing)) {
-      return fresh;
-    }
-    if (existing.length === 0 || fresh.length === 0) {
-      return existing; // Сохраняем пустой массив, если он был сделан намеренно
-    }
+    if (!Array.isArray(existing)) return fresh;
+    if (existing.length === 0 || fresh.length === 0) return existing;
     const templateItem = fresh[0];
     return existing.map((item, idx) =>
       syncWithSchema(templateItem, item, diffLog, `${currentPath}[${idx}]`)
     );
   }
 
-  // 3. Примитивы (string, number, boolean): оставляем ручное значение, если тип совпадает
   if (existing !== undefined && existing !== null) {
     return existing;
   }
@@ -96,7 +84,6 @@ function syncWithSchema(fresh, existing, diffLog = [], currentPath = '') {
   return fresh;
 }
 
-// Собираем карту ручных маппингов: "POST /v1/..." -> ["file1.json", "file2.json"]
 function collectManualMappings() {
   const map = new Map();
   if (!fs.existsSync(ROOT_MAPPINGS_DIR)) return map;
@@ -107,7 +94,6 @@ function collectManualMappings() {
     if (!fs.statSync(fullPath).isFile() || !file.endsWith('.json')) continue;
 
     try {
-      // Убираем однострочные комментарии // если они есть в json (как на скрине)
       const raw = fs.readFileSync(fullPath, 'utf-8').replace(/^\s*\/\/.*$/gm, '');
       const json = JSON.parse(raw);
 
@@ -118,7 +104,7 @@ function collectManualMappings() {
       if (url && bodyFile) {
         const key = `${method} ${url}`;
         const list = map.get(key) || [];
-        list.push(bodyFile);
+        list.push({ mappingFile: file, bodyFile });
         map.set(key, list);
       }
     } catch (e) {
@@ -127,19 +113,31 @@ function collectManualMappings() {
   }
   return map;
 }
-
 async function generate() {
   console.log('Парсим api-docs.yaml...');
-  const api = await SwaggerParser.dereference(YAML_PATH);
+  const api = await SwaggerParser.bundle(YAML_PATH);
   const manualMappings = collectManualMappings();
+  const matchedManualKeys = new Set();
+
+  const prevGeneratedFiles = fs.existsSync(GEN_MAPPINGS_DIR)
+    ? new Set(fs.readdirSync(GEN_MAPPINGS_DIR))
+    : new Set();
 
   fs.rmSync(GEN_MAPPINGS_DIR, { recursive: true, force: true });
   fs.rmSync(GEN_FILES_DIR, { recursive: true, force: true });
   fs.mkdirSync(GEN_MAPPINGS_DIR, { recursive: true });
   fs.mkdirSync(GEN_FILES_DIR, { recursive: true });
 
-  let generatedCount = 0;
-  let mergedCount = 0;
+  const report = {
+    updatedManual: [],
+    newEndpoints: [],
+    removedEndpoints: [],
+    obsoleteManual: [],
+    errors: [],
+    totalGenerated: 0,
+  };
+
+  const currentGeneratedFiles = new Set();
 
   for (const [rawPath, pathItem] of Object.entries(api.paths || {})) {
     const methods = ['get', 'post', 'put', 'patch', 'delete'];
@@ -156,20 +154,22 @@ async function generate() {
       let freshBody = { status: 'OK' };
       if (schema) {
         try {
-          freshBody = await JSONSchemaFaker.resolve(schema);
+          freshBody = await generateFake({ ...schema, components: api.components }, JSF_OPTIONS);
         } catch (err) {
-          console.warn(`Ошибка генерации схемы для ${method.toUpperCase()} ${cleanPath}: ${err.message}`);
+          report.errors.push(`${method.toUpperCase()} ${cleanPath}: ${err.message}`);
         }
       }
 
-      // Проверяем, есть ли ручные моки под этот эндпоинт
       const lookupKey = `${method.toUpperCase()} ${cleanPath}`;
       const patternKey = `${method.toUpperCase()} ${wiremockUrl}`;
-      const manualFiles = manualMappings.get(lookupKey) || manualMappings.get(patternKey) || [];
+      const manualEntries = manualMappings.get(lookupKey) || manualMappings.get(patternKey) || [];
 
-      if (manualFiles.length > 0) {
-        for (const relFile of manualFiles) {
-          const targetFilePath = path.join(ROOT_FILES_DIR, relFile);
+      if (manualEntries.length > 0) {
+        matchedManualKeys.add(lookupKey);
+        matchedManualKeys.add(patternKey);
+
+        for (const { bodyFile } of manualEntries) {
+          const targetFilePath = path.join(ROOT_FILES_DIR, bodyFile);
           if (!fs.existsSync(targetFilePath)) continue;
 
           try {
@@ -179,19 +179,21 @@ async function generate() {
 
             if (diffLog.length > 0) {
               fs.writeFileSync(targetFilePath, JSON.stringify(syncedBody, null, 2), 'utf-8');
-              console.log(`\nОбновлён ручной файл: ${relFile}`);
-              diffLog.forEach((line) => console.log(line));
-              mergedCount++;
+              report.updatedManual.push({ file: bodyFile, endpoint: lookupKey, changes: diffLog });
             }
           } catch (e) {
-            console.warn(`Не удалось смержить ${relFile}: ${e.message}`);
+            report.errors.push(`Ошибка мержа ${bodyFile}: ${e.message}`);
           }
         }
       }
-
-      // Всё равно кладём базовый вариант в generated/ (на случай если ручной мок имеет bodyPatterns и не сматчится)
       const baseName = makeFileName(method, cleanPath);
+      const mappingFileName = `${baseName}.json`;
       const responseFileName = `${baseName}.json`;
+
+      currentGeneratedFiles.add(mappingFileName);
+      if (!prevGeneratedFiles.has(mappingFileName)) {
+        report.newEndpoints.push(`${method.toUpperCase()} ${cleanPath} -> generated/${mappingFileName}`);
+      }
 
       fs.writeFileSync(
         path.join(GEN_FILES_DIR, responseFileName),
@@ -213,21 +215,81 @@ async function generate() {
       };
 
       fs.writeFileSync(
-        path.join(GEN_MAPPINGS_DIR, `${baseName}.json`),
+        path.join(GEN_MAPPINGS_DIR, mappingFileName),
         JSON.stringify(mapping, null, 2),
         'utf-8'
       );
-      generatedCount++;
+
+      report.totalGenerated++;
     }
   }
 
-  console.log(`\nИтог: обновлено ручных файлов: ${mergedCount}, сгенерировано базовых: ${generatedCount}.`);
+  for (const oldFile of prevGeneratedFiles) {
+    if (!currentGeneratedFiles.has(oldFile)) {
+      report.removedEndpoints.push(`generated/${oldFile}`);
+    }
+  }
+
+  for (const [key, entries] of manualMappings.entries()) {
+    if (!matchedManualKeys.has(key)) {
+      const filesList = entries.map((e) => e.mappingFile).join(', ');
+      report.obsoleteManual.push(`${key} (файлы: ${filesList})`);
+    }
+  }
+
+  const lines = [
+    `# Отчёт генерации WireMock (${new Date().toLocaleString('ru-RU')})`,
+    `- Всего актуальных эндпоинтов в схеме: **${report.totalGenerated}**`,
+    `- Обновлено ручных файлов ответов: **${report.updatedManual.length}**`,
+    `- Новых эндпоинтов (появились в YAML): **${report.newEndpoints.length}**`,
+    `- Удалённых эндпоинтов (исчезли из YAML): **${report.removedEndpoints.length}**`,
+    '',
+  ];
+
+  if (report.updatedManual.length > 0) {
+    lines.push('## Изменения в ручных файлах (`wiremock/__files`)');
+    for (const item of report.updatedManual) {
+      lines.push(`### ${item.file} (${item.endpoint})`);
+      lines.push(...item.changes);
+      lines.push('');
+    }
+  }
+
+  if (report.newEndpoints.length > 0) {
+    lines.push('## Новые эндпоинты (добавлены в `generated/`)');
+    report.newEndpoints.forEach((ep) => lines.push(`- ${ep}`));
+    lines.push('');
+  }
+
+  if (report.removedEndpoints.length > 0) {
+    lines.push('## Удалённые эндпоинты (убраны из `generated/`)');
+    report.removedEndpoints.forEach((ep) => lines.push(`- ${ep}`));
+    lines.push('');
+  }
+
+  if (report.obsoleteManual.length > 0) {
+    lines.push('## Ручные маппинги, которых нет в текущем `api-docs.yaml`');
+    report.obsoleteManual.forEach((item) => lines.push(`- ${item}`));
+    lines.push('');
+  }
+
+  if (report.errors.length > 0) {
+    lines.push('## Предупреждения при генерации');
+    report.errors.forEach((err) => lines.push(`- ${err}`));
+    lines.push('');
+  }
+
+  const reportText = lines.join('\n');
+  fs.writeFileSync(REPORT_PATH, reportText, 'utf-8');
+
+  console.log('\n' + reportText);
+  console.log(`Подробный отчёт сохранён в: ${REPORT_PATH}`);
 
   try {
     const res = await fetch('http://localhost:8080/__admin/mappings/reset', { method: 'POST' });
     if (res.ok) console.log('WireMock перезагрузил маппинги без рестарта.');
   } catch {
-    // WireMock не запущен — ничего страшного
+    // WireMock не запущен
   }
 }
 
@@ -235,5 +297,3 @@ generate().catch((err) => {
   console.error('Критическая ошибка:', err);
   process.exit(1);
 });
-
-
