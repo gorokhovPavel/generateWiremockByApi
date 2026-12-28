@@ -5,22 +5,25 @@ const DEFAULT_PRODUCT_URL =
 const OPERATION_NAME = 'Регистрация ЧДП/ПДП';
 
 const setupCleanMocks = async (page: Page) => {
-  // 1. Подменяем даты в профиле, чтобы можно было выбрать дату в 2026 году
+  // 1. Берем реальный ответ из WireMock (со всеми полями вроде productNumber) и меняем только даты
   await page.route('**/v1/prodProfile/getLoanDetails', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+
     await route.fulfill({
-      status: 200,
+      response,
       json: {
-        result: 'OK',
+        ...json,
         data: {
+          ...json.data,
           loanDetail: {
-            number: 'V623/0000-0000982',
+            ...json.data?.loanDetail,
             openDate: '2023-01-05',
             expireDate: '2028-11-29',
             planningPaymentDate: '2027-01-15',
             endPaymentDate: '2028-11-29',
             finalPaymentDate: '2028-11-29',
             lastPaymentDate: '2026-12-05',
-            contractType: 'CONSUMER',
           },
         },
       },
@@ -38,7 +41,7 @@ const setupCleanMocks = async (page: Page) => {
     });
   });
 
-  // 3. Мокаем список требований (в WireMock его нет, из-за этого висел спиннер)
+  // 3. Мокаем список требований
   await page.route('**/v1/prod-processor/requirements/list', async (route) => {
     await route.fulfill({
       status: 200,
@@ -49,7 +52,7 @@ const setupCleanMocks = async (page: Page) => {
     });
   });
 
-  // 4. Мокаем отправку заявки при нажатии на "Выполнить" (не перебивая getOrderList и plan-operation)
+  // 4. Мокаем отправку заявки при нажатии на "Выполнить"
   await page.route('**/v1/earlyRepayment/**', async (route) => {
     const url = route.request().url();
     if (url.endsWith('/getOrderList') || url.includes('plan-operation')) {
@@ -116,7 +119,6 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
     await dateInput.fill('15.11.2025');
     await dateInput.blur();
 
-    // Поправили слово на "неотмененные", как в реальном тексте баннера
     await expect(page.getByText(/По договору есть неотмененные заявки/i)).toBeVisible();
     await expect(page.locator('button', { hasText: 'Выполнить' })).toBeDisabled();
   });
