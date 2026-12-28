@@ -5,9 +5,8 @@ const DEFAULT_PRODUCT_URL =
 const OPERATION_NAME = 'Регистрация ЧДП/ПДП';
 
 const setupCleanMocks = async (page: Page) => {
-  // 1. Хирургически патчим массив retailLoanProductInstance в /v1/prod-processor/list,
-  // откуда берется $selectedRetailLoanProduct и $productNumber!
-  await page.route('**/v1/prod-processor/list', async (route) => {
+  // 1. Ловим ЛЮБОЙ */list и безопасно (только если это массив!) проставляем number в retailLoanProductInstance
+  await page.route('**/list', async (route) => {
     const response = await route.fetch();
     try {
       const json = await response.json();
