@@ -5,7 +5,7 @@ const DEFAULT_PRODUCT_URL =
 const OPERATION_NAME = 'Регистрация ЧДП/ПДП';
 
 const setupCleanMocks = async (page: Page) => {
-  // 1. Берем реальный ответ из WireMock (со всеми полями вроде productNumber) и меняем только даты
+  // 1. Берем реальный ответ из WireMock и патчем даты + productNumber (в WireMock он null)
   await page.route('**/v1/prodProfile/getLoanDetails', async (route) => {
     const response = await route.fetch();
     const json = await response.json();
@@ -16,8 +16,11 @@ const setupCleanMocks = async (page: Page) => {
         ...json,
         data: {
           ...json.data,
+          productNumber: 'V623/0000-0000982',
           loanDetail: {
             ...json.data?.loanDetail,
+            number: 'V623/0000-0000982',
+            productNumber: 'V623/0000-0000982',
             openDate: '2023-01-05',
             expireDate: '2028-11-29',
             planningPaymentDate: '2027-01-15',
@@ -149,4 +152,3 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
     await expect(page.getByText('Информация о продукте')).toBeVisible();
   });
 });
-
