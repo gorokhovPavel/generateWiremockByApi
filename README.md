@@ -5,37 +5,21 @@ const DEFAULT_PRODUCT_URL =
 const OPERATION_NAME = 'Регистрация ЧДП/ПДП';
 
 const setupCleanMocks = async (page: Page) => {
-  // 1. Патчим любой JSON (независимо от content-type x-unknown) в */detail и */list, чтобы заполнить $productNumber
-  await page.route('**/{detail,list}', async (route) => {
+  // 1. Хирургически патчим массив retailLoanProductInstance в /v1/prod-processor/list,
+  // откуда берется $selectedRetailLoanProduct и $productNumber!
+  await page.route('**/v1/prod-processor/list', async (route) => {
     const response = await route.fetch();
     try {
       const json = await response.json();
 
-      // Если это массив продуктов или объект с data/items — проставляем number везде
-      const patchProduct = (obj: any): any => {
-        if (!obj || typeof obj !== 'object') return obj;
-        if (Array.isArray(obj)) return obj.map(patchProduct);
-        return {
-          ...obj,
-          ...(obj.id || obj.retailLoanProductInstance || obj.system ? { number: 'V625/0000-0012311' } : {}),
-          ...(obj.retailLoanProductInstance
-            ? {
-                retailLoanProductInstance: {
-                  ...obj.retailLoanProductInstance,
-                  number: 'V625/0000-0012311',
-                },
-              }
-            : {}),
-          ...(obj.data ? { data: patchProduct(obj.data) } : {}),
-          ...(obj.items ? { items: patchProduct(obj.items) } : {}),
-          ...(obj.products ? { products: patchProduct(obj.products) } : {}),
-        };
-      };
+      if (Array.isArray(json?.retailLoanProductInstance)) {
+        json.retailLoanProductInstance = json.retailLoanProductInstance.map((item: any) => ({
+          ...item,
+          number: item.number || 'V625/0000-0012311',
+        }));
+      }
 
-      await route.fulfill({
-        response,
-        json: patchProduct(json),
-      });
+      await route.fulfill({ response, json });
     } catch {
       await route.fulfill({ response });
     }
