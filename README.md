@@ -235,3 +235,5 @@ generate().catch((err) => {
   console.error('Критическая ошибка:', err);
   process.exit(1);
 });
+
+
