@@ -5,7 +5,7 @@ const DEFAULT_PRODUCT_URL =
 const OPERATION_NAME = 'Регистрация ЧДП/ПДП';
 
 const setupCleanMocks = async (page: Page) => {
-  // 1. Берем реальный ответ из WireMock и патчем даты + productNumber (в WireMock он null)
+  // 1. Берем реальный ответ из WireMock и патчем даты + productNumber ДО загрузки страницы
   await page.route('**/v1/prodProfile/getLoanDetails', async (route) => {
     const response = await route.fetch();
     const json = await response.json();
@@ -72,30 +72,31 @@ const setupCleanMocks = async (page: Page) => {
   });
 };
 
+const openOperation = async (page: Page) => {
+  await page.goto(DEFAULT_PRODUCT_URL);
+
+  await page.getByRole('button', { name: 'Операции' }).click();
+
+  const searchInput = page.getByPlaceholder('Выберите операцию');
+  await expect(searchInput).toBeVisible();
+  await searchInput.fill(OPERATION_NAME);
+
+  await page.getByText(OPERATION_NAME).last().click({ force: true });
+
+  await expect(page.getByRole('heading', { name: OPERATION_NAME })).toBeVisible();
+};
+
 test.describe('КД: Регистрация ЧДП/ПДП', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto(DEFAULT_PRODUCT_URL);
-
-    // 1. Открываем меню операций и переходим на экран регистрации ЧДП/ПДП
-    await page.getByRole('button', { name: 'Операции' }).click();
-
-    const searchInput = page.getByPlaceholder('Выберите операцию');
-    await expect(searchInput).toBeVisible();
-    await searchInput.fill(OPERATION_NAME);
-
-    await page.getByText(OPERATION_NAME).last().click({ force: true });
-
-    // 2. Ждем открытия страницы операции
-    await expect(page.getByRole('heading', { name: OPERATION_NAME })).toBeVisible();
-  });
-
   test('закрывает операцию по кнопке Отменить и возвращает на карточку КД', async ({ page }) => {
-    await page.getByText('Отменить', { exact: true }).click();
+    await openOperation(page);
 
+    await page.getByText('Отменить', { exact: true }).click();
     await expect(page.getByText('Информация о продукте')).toBeVisible();
   });
 
   test('отображает основные параметры и блокирует выполнение при пустой форме', async ({ page }) => {
+    await openOperation(page);
+
     await expect(page.locator('input[name="earlyRepaymentDate"]')).toBeVisible();
     await expect(page.locator('input[name="operationBasis"]')).toBeVisible();
     await expect(page.locator('input[name="earlyRepaymentTotalAmount"]')).toBeVisible();
@@ -104,6 +105,8 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
   });
 
   test('блокирует выполнение при вводе даты ДП раньше допустимого диапазона', async ({ page }) => {
+    await openOperation(page);
+
     const dateInput = page.locator('input[name="earlyRepaymentDate"]');
     await dateInput.fill('01.01.2020');
     await dateInput.blur();
@@ -118,6 +121,8 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
   });
 
   test('показывает ошибку, если по договору есть неотмененные заявки (дефолтный мок WireMock)', async ({ page }) => {
+    await openOperation(page);
+
     const dateInput = page.locator('input[name="earlyRepaymentDate"]');
     await dateInput.fill('15.11.2025');
     await dateInput.blur();
@@ -127,7 +132,9 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
   });
 
   test('успешно заполняет форму и регистрирует ЧДП/ПДП со счета регистра', async ({ page }) => {
+    // Вешаем моки ДО открытия страницы, чтобы подхватился $productNumber!
     await setupCleanMocks(page);
+    await openOperation(page);
 
     const dateInput = page.locator('input[name="earlyRepaymentDate"]');
     await dateInput.fill('28.12.2026');
