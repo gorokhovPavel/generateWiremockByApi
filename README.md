@@ -5,9 +5,15 @@ const DEFAULT_PRODUCT_URL =
 const OPERATION_NAME = 'Регистрация ЧДП/ПДП';
 
 const setupCleanMocks = async (page: Page) => {
-  // 1. Точно патчим ответ /v1/prod-processor/detail (без лишней обертки data, прямо в корень JSON)
-  await page.route('**/v1/prod-processor/detail', async (route) => {
+  // 1. Патчим ЛЮБОЙ JSON-ответ от ручек */detail (и карточку продукта, и портфель клиента)
+  await page.route('**/detail', async (route) => {
     const response = await route.fetch();
+    const contentType = response.headers()['content-type'] || '';
+
+    if (!contentType.includes('application/json')) {
+      return route.fulfill({ response });
+    }
+
     const json = await response.json();
 
     await route.fulfill({
@@ -15,10 +21,12 @@ const setupCleanMocks = async (page: Page) => {
       json: {
         ...json,
         number: 'V625/0000-0012311',
-        retailLoanProductInstance: {
-          ...json.retailLoanProductInstance,
-          number: 'V625/0000-0012311',
-        },
+        retailLoanProductInstance: json.retailLoanProductInstance
+          ? {
+              ...json.retailLoanProductInstance,
+              number: 'V625/0000-0012311',
+            }
+          : undefined,
       },
     });
   });
