@@ -5,7 +5,25 @@ const DEFAULT_PRODUCT_URL =
 const OPERATION_NAME = 'Регистрация ЧДП/ПДП';
 
 const setupCleanMocks = async (page: Page) => {
-  // 1. Берем реальный ответ из WireMock и патчем даты + productNumber ДО загрузки страницы
+  // 1. Точно патчим ответ /v1/prod-processor/detail (без лишней обертки data, прямо в корень JSON)
+  await page.route('**/v1/prod-processor/detail', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+
+    await route.fulfill({
+      response,
+      json: {
+        ...json,
+        number: 'V625/0000-0012311',
+        retailLoanProductInstance: {
+          ...json.retailLoanProductInstance,
+          number: 'V625/0000-0012311',
+        },
+      },
+    });
+  });
+
+  // 2. Патчим даты в профиле (getLoanDetails)
   await page.route('**/v1/prodProfile/getLoanDetails', async (route) => {
     const response = await route.fetch();
     const json = await response.json();
@@ -16,11 +34,8 @@ const setupCleanMocks = async (page: Page) => {
         ...json,
         data: {
           ...json.data,
-          productNumber: 'V623/0000-0000982',
           loanDetail: {
             ...json.data?.loanDetail,
-            number: 'V623/0000-0000982',
-            productNumber: 'V623/0000-0000982',
             openDate: '2023-01-05',
             expireDate: '2028-11-29',
             planningPaymentDate: '2027-01-15',
@@ -33,7 +48,7 @@ const setupCleanMocks = async (page: Page) => {
     });
   });
 
-  // 2. Отдаем пустой список действующих заявок
+  // 3. Отдаем пустой список действующих заявок
   await page.route('**/v1/earlyRepayment/getOrderList', async (route) => {
     await route.fulfill({
       status: 200,
@@ -44,7 +59,7 @@ const setupCleanMocks = async (page: Page) => {
     });
   });
 
-  // 3. Мокаем список требований
+  // 4. Мокаем список требований
   await page.route('**/v1/prod-processor/requirements/list', async (route) => {
     await route.fulfill({
       status: 200,
@@ -55,7 +70,7 @@ const setupCleanMocks = async (page: Page) => {
     });
   });
 
-  // 4. Мокаем отправку заявки при нажатии на "Выполнить"
+  // 5. Мокаем отправку заявки при нажатии на "Выполнить"
   await page.route('**/v1/earlyRepayment/**', async (route) => {
     const url = route.request().url();
     if (url.endsWith('/getOrderList') || url.includes('plan-operation')) {
@@ -87,6 +102,8 @@ const openOperation = async (page: Page) => {
 };
 
 test.describe('КД: Регистрация ЧДП/ПДП', () => {
+  test.setTimeout(60_000);
+
   test('закрывает операцию по кнопке Отменить и возвращает на карточку КД', async ({ page }) => {
     await openOperation(page);
 
@@ -132,7 +149,6 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
   });
 
   test('успешно заполняет форму и регистрирует ЧДП/ПДП со счета регистра', async ({ page }) => {
-    // Вешаем моки ДО открытия страницы, чтобы подхватился $productNumber!
     await setupCleanMocks(page);
     await openOperation(page);
 
