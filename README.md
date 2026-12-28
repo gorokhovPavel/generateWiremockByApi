@@ -5,7 +5,7 @@ const DEFAULT_PRODUCT_URL =
 const OPERATION_NAME = 'Регистрация ЧДП/ПДП';
 
 const setupCleanMocks = async (page: Page) => {
-  // 1. Подменяем только даты в профиле, чтобы можно было выбрать дату в 2026 году
+  // 1. Подменяем даты в профиле, чтобы можно было выбрать дату в 2026 году
   await page.route('**/v1/prodProfile/getLoanDetails', async (route) => {
     await route.fulfill({
       status: 200,
@@ -27,13 +27,40 @@ const setupCleanMocks = async (page: Page) => {
     });
   });
 
-  // 2. Отдаем пустой список действующих заявок (остальные ручки идут в WireMock как есть)
+  // 2. Отдаем пустой список действующих заявок
   await page.route('**/v1/earlyRepayment/getOrderList', async (route) => {
     await route.fulfill({
       status: 200,
       json: {
         metadata: {},
         data: { orders: [] },
+      },
+    });
+  });
+
+  // 3. Мокаем список требований (в WireMock его нет, из-за этого висел спиннер)
+  await page.route('**/v1/prod-processor/requirements/list', async (route) => {
+    await route.fulfill({
+      status: 200,
+      json: {
+        metadata: {},
+        data: { requirements: [] },
+      },
+    });
+  });
+
+  // 4. Мокаем отправку заявки при нажатии на "Выполнить" (не перебивая getOrderList и plan-operation)
+  await page.route('**/v1/earlyRepayment/**', async (route) => {
+    const url = route.request().url();
+    if (url.endsWith('/getOrderList') || url.includes('plan-operation')) {
+      return route.fallback();
+    }
+
+    await route.fulfill({
+      status: 200,
+      json: {
+        metadata: {},
+        data: { applicationId: 'test-app-id-123' },
       },
     });
   });
@@ -84,20 +111,19 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
     await expect(page.locator('button', { hasText: 'Выполнить' })).toBeDisabled();
   });
 
-  test('показывает ошибку, если по договору есть неисполненные заявки (дефолтный мок WireMock)', async ({ page }) => {
-    // Вводим дату внутри диапазона WireMock (до 29.11.2025), чтобы пройти валидацию поля и дойти до проверки заявок
+  test('показывает ошибку, если по договору есть неотмененные заявки (дефолтный мок WireMock)', async ({ page }) => {
     const dateInput = page.locator('input[name="earlyRepaymentDate"]');
     await dateInput.fill('15.11.2025');
     await dateInput.blur();
 
-    await expect(page.getByText(/По договору есть неисполненные заявки/i)).toBeVisible();
+    // Поправили слово на "неотмененные", как в реальном тексте баннера
+    await expect(page.getByText(/По договору есть неотмененные заявки/i)).toBeVisible();
     await expect(page.locator('button', { hasText: 'Выполнить' })).toBeDisabled();
   });
 
   test('успешно заполняет форму и регистрирует ЧДП/ПДП со счета регистра', async ({ page }) => {
     await setupCleanMocks(page);
 
-    // Заполняем основные параметры (дата в пределах обновленного мока до 2028 года)
     const dateInput = page.locator('input[name="earlyRepaymentDate"]');
     await dateInput.fill('28.12.2026');
     await dateInput.blur();
