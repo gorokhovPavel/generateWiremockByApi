@@ -5,30 +5,40 @@ const DEFAULT_PRODUCT_URL =
 const OPERATION_NAME = 'Регистрация ЧДП/ПДП';
 
 const setupCleanMocks = async (page: Page) => {
-  // 1. Патчим ЛЮБОЙ JSON-ответ от ручек */detail (и карточку продукта, и портфель клиента)
-  await page.route('**/detail', async (route) => {
+  // 1. Патчим любой JSON (независимо от content-type x-unknown) в */detail и */list, чтобы заполнить $productNumber
+  await page.route('**/{detail,list}', async (route) => {
     const response = await route.fetch();
-    const contentType = response.headers()['content-type'] || '';
+    try {
+      const json = await response.json();
 
-    if (!contentType.includes('application/json')) {
-      return route.fulfill({ response });
+      // Если это массив продуктов или объект с data/items — проставляем number везде
+      const patchProduct = (obj: any): any => {
+        if (!obj || typeof obj !== 'object') return obj;
+        if (Array.isArray(obj)) return obj.map(patchProduct);
+        return {
+          ...obj,
+          ...(obj.id || obj.retailLoanProductInstance || obj.system ? { number: 'V625/0000-0012311' } : {}),
+          ...(obj.retailLoanProductInstance
+            ? {
+                retailLoanProductInstance: {
+                  ...obj.retailLoanProductInstance,
+                  number: 'V625/0000-0012311',
+                },
+              }
+            : {}),
+          ...(obj.data ? { data: patchProduct(obj.data) } : {}),
+          ...(obj.items ? { items: patchProduct(obj.items) } : {}),
+          ...(obj.products ? { products: patchProduct(obj.products) } : {}),
+        };
+      };
+
+      await route.fulfill({
+        response,
+        json: patchProduct(json),
+      });
+    } catch {
+      await route.fulfill({ response });
     }
-
-    const json = await response.json();
-
-    await route.fulfill({
-      response,
-      json: {
-        ...json,
-        number: 'V625/0000-0012311',
-        retailLoanProductInstance: json.retailLoanProductInstance
-          ? {
-              ...json.retailLoanProductInstance,
-              number: 'V625/0000-0012311',
-            }
-          : undefined,
-      },
-    });
   });
 
   // 2. Патчим даты в профиле (getLoanDetails)
