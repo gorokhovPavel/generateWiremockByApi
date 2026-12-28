@@ -1,181 +1,41 @@
-import { expect, type Page, test } from '@playwright/test';
+# Контекст и технические грабли E2E: экран «Регистрация ЧДП/ПДП»
 
-const DEFAULT_PRODUCT_URL =
-  '/?page=retailLoanProduct&clientId=1086338415&retailLoanProductId=30e415bb-a63d-4de7-b410-57d80654e0e0';
-const OPERATION_NAME = 'Регистрация ЧДП/ПДП';
+## 1. Цель, стек и команды запуска
+* **Бизнес-цель:** Собрать надёжную регрессионную страховку (характеризационные E2E-тесты) перед безопасным распилом монолитной модели `model/earlyRepayment.ts` (~1200–1500 строк) на независимые модули и либы, так как ресурсов на ручной регресс нет.
+* **Стек:** React, TypeScript, Effector, корпоративный UI-кит (Admiral), Playwright (`@playwright/test`), локальный WireMock (`http://localhost:8080`), сборщик `rsbuild` (Module Federation на `localhost:3002`).
+* **Команды:**
+  * Запуск WireMock: `npm run wiremock` (или `start:wiremock`).
+  * Синхронизация моков с `wiremock/api-docs.yaml`: `npm run wiremock:gen` (скрипт `scripts/generate-wiremock.mjs` с умным мержем и отчётом `wiremock/generation-report.md`).
+  * Консольный запуск тестов: `npx playwright test early-repayment.spec.ts`
+  * Интерактивный режим (строго в 1 воркер для стабильности трейсов на Windows): `npx playwright test early-repayment.spec.ts --ui --workers=1`
+  * HTML-отчёт: `npx playwright show-report`
 
-const PRODUCT_IDS = new Set(['30e415bb-a63d-4de7-b410-57d80654e0e0', '43a3af09-a5a0-4624-ac78-2c0caa4b0066']);
+---
 
-// Рекурсивно вшивает number в любой объект продукта по ID или если number === null
-const patchJsonRecursively = (node: any): any => {
-  if (!node || typeof node !== 'object') return node;
-  if (Array.isArray(node)) return node.map(patchJsonRecursively);
+## 2. Структура модуля `early-repayment`
+* **Путь:** `src/pages/retail-loan-product/operations/early-repayment/`
+* **Компоненты (`ui/`):**
+  * `EarlyRepaymentPage.tsx` — обёртка `<Operation.View>` с кнопками `Отменить` и `Выполнить`.
+  * `MainParams` — базовые поля формы:
+    * `input[name="earlyRepaymentDate"]` — «Дата досрочного погашения».
+    * `input[name="operationBasis"]` — «Основание операции».
+    * `input[name="earlyRepaymentTotalAmount"]` — «Общая сумма досрочного погашения» (видна только при `$isNotIndividualType === false`).
+  * `InformationBlock` — баннеры «Операция не может быть исполнена» (ошибка) и «Обратите внимание» (предупреждение).
+  * `RepaymentSource` — выбор счёта погашения, таблица регистров (`RetailLoanProductRegistersTable.View`), поиск счетов клиента / третьего лица (Фамилия, Имя, Отчество, кнопка «Найти»).
+  * `Orders` и `CalculationResults` — блоки для неиндивидуального клиента (`$isNotIndividualType === true`): «Вид заявки» (ЧДП/ПДП), «Источник финансирования», «Список расписания», кнопка «Рассчитать», таблица результатов расчёта.
+* **Модель и логика (`model/` и `lib/`):**
+  * `model/earlyRepayment.ts` — главная модель (~1200–1500 строк): загрузка (`gate.open`), каскад проверок при изменении даты (`validateOrderParamsFx` с дебаунсом 500 мс), ветвление сабмита.
+  * `lib/validators.ts` — валидаторы: `validateProductDates.ts`, `validateRepaymentRequirements.ts`, `validateAccountOperations.ts`.
+  * `api/` — эффекты поверх `RetailLoanProductApi`: `attachGetLoanDetailsFx.ts`, `attachGetOrderEarlyRepaymentFx.ts`, `attachGetRepaymentRequirementsFx.ts`, `attachRegisterEarlyRepaymentOrderFx.ts`, `attachInitialisationNewOrderEarlyRepaymentFx.ts`.
 
-  const result: Record<string, any> = {};
-  for (const [key, value] of Object.entries(node)) {
-    result[key] = patchJsonRecursively(value);
-  }
+---
 
-  if (
-    (typeof result.id === 'string' && PRODUCT_IDS.has(result.id)) ||
-    ('number' in result && result.number === null)
-  ) {
-    result.number = 'V625/0000-0012311';
-  }
-
-  return result;
-};
-
-// Перехватываем только API-запросы (/v1/), не тормозя статику rsbuild
-const setupCleanMocks = async (page: Page) => {
-  await page.route(/\/v1\//, async (route) => {
-    const url = route.request().url();
-
-    // 1. Пустой список действующих заявок (убираем баннер про неотменённые заявки)
-    if (url.includes('/v1/earlyRepayment/getOrderList')) {
-      return route.fulfill({
-        status: 200,
-        json: { metadata: {}, data: { orders: [] } },
-      });
-    }
-
-    // 2. Пустой список требований (убираем вечный спиннер)
-    if (url.includes('/v1/prod-processor/requirements/list')) {
-      return route.fulfill({
-        status: 200,
-        json: { metadata: {}, data: { requirements: [] } },
-      });
-    }
-
-    // 3. Успешный ответ на отправку заявки при клике на "Выполнить"
-    if (
-      url.includes('/v1/earlyRepayment/') &&
-      !url.includes('plan-operation') &&
-      !url.includes('getOrderList')
-    ) {
-      return route.fulfill({
-        status: 200,
-        json: { metadata: {}, data: { applicationId: 'test-app-id-123' } },
-      });
-    }
-
-    // 4. Остальные /v1/ запросы пропускаем в WireMock и патчим даты и number
-    const response = await route.fetch();
-    const rawText = await response.text();
-
-    try {
-      let json = JSON.parse(rawText);
-
-      if (url.includes('/v1/prodProfile/getLoanDetails') && json?.data?.loanDetail) {
-        json = {
-          ...json,
-          data: {
-            ...json.data,
-            loanDetail: {
-              ...json.data.loanDetail,
-              openDate: '2023-01-05',
-              expireDate: '2028-11-29',
-              planningPaymentDate: '2027-01-15',
-              endPaymentDate: '2028-11-29',
-              finalPaymentDate: '2028-11-29',
-              lastPaymentDate: '2026-12-05',
-            },
-          },
-        };
-      }
-
-      json = patchJsonRecursively(json);
-      await route.fulfill({ response, json });
-    } catch {
-      await route.fulfill({ response, body: rawText });
-    }
-  });
-};
-const openOperation = async (page: Page) => {
-  await page.goto(DEFAULT_PRODUCT_URL);
-
-  await page.getByRole('button', { name: 'Операции' }).click();
-
-  const searchInput = page.getByPlaceholder('Выберите операцию');
-  await expect(searchInput).toBeVisible();
-  await searchInput.fill(OPERATION_NAME);
-
-  await page.getByText(OPERATION_NAME).last().click({ force: true });
-
-  await expect(page.getByRole('heading', { name: OPERATION_NAME })).toBeVisible();
-};
-
-test.describe('КД: Регистрация ЧДП/ПДП', () => {
-  test.setTimeout(60_000);
-
-  test('закрывает операцию по кнопке Отменить и возвращает на карточку КД', async ({ page }) => {
-    await openOperation(page);
-
-    await page.getByText('Отменить', { exact: true }).click();
-    await expect(page.getByText('Информация о продукте')).toBeVisible();
-  });
-
-  test('отображает основные параметры и блокирует выполнение при пустой форме', async ({ page }) => {
-    await openOperation(page);
-
-    await expect(page.locator('input[name="earlyRepaymentDate"]')).toBeVisible();
-    await expect(page.locator('input[name="operationBasis"]')).toBeVisible();
-    await expect(page.locator('input[name="earlyRepaymentTotalAmount"]')).toBeVisible();
-
-    await expect(page.locator('button', { hasText: 'Выполнить' })).toBeDisabled();
-  });
-
-  test('блокирует выполнение при вводе даты ДП раньше допустимого диапазона', async ({ page }) => {
-    await openOperation(page);
-
-    const dateInput = page.locator('input[name="earlyRepaymentDate"]');
-    await dateInput.fill('01.01.2020');
-    await dateInput.blur();
-
-    await page.locator('input[name="operationBasis"]').fill('Заявление клиента');
-    await page.locator('input[name="earlyRepaymentTotalAmount"]').fill('1000');
-
-    const registerRow = page.getByRole('row', { name: /47422_FL_Loan_Correction/i });
-    await registerRow.locator('input[type="radio"]').click({ force: true });
-
-    await expect(page.locator('button', { hasText: 'Выполнить' })).toBeDisabled();
-  });
-
-  test('показывает ошибку, если по договору есть неотмененные заявки (дефолтный мок WireMock)', async ({ page }) => {
-    await openOperation(page);
-
-    const dateInput = page.locator('input[name="earlyRepaymentDate"]');
-    await dateInput.fill('15.11.2025');
-    await dateInput.blur();
-
-    await expect(page.getByText(/По договору есть неотмененные заявки/i)).toBeVisible();
-    await expect(page.locator('button', { hasText: 'Выполнить' })).toBeDisabled();
-  });
-
-  test('успешно заполняет форму и регистрирует ЧДП/ПДП со счета регистра', async ({ page }) => {
-    await setupCleanMocks(page);
-    await openOperation(page);
-
-    const dateInput = page.locator('input[name="earlyRepaymentDate"]');
-    await dateInput.fill('28.12.2026');
-    await dateInput.blur();
-
-    await page.locator('input[name="operationBasis"]').fill('Заявление клиента');
-
-    const amountInput = page.locator('input[name="earlyRepaymentTotalAmount"]');
-    await amountInput.fill('1000');
-    await amountInput.blur();
-
-    // Выбираем рублевый регистр в таблице
-    const registerRow = page.getByRole('row', { name: /47422_FL_Loan_Correction/i });
-    await registerRow.locator('input[type="radio"]').click({ force: true });
-
-    // Нажимаем кнопку выполнения
-    const submitButton = page.locator('button', { hasText: 'Выполнить' });
-    await expect(submitButton).toBeEnabled();
-    await submitButton.click();
-
-    // Проверяем возврат на карточку кредитного продукта
-    await expect(page.getByText('Информация о продукте')).toBeVisible();
-  });
-});
+## 3. Критические грабли и готовые решения
+1. **Правильные URL:**
+   * Карточка КД: `/?page=retailLoanProduct&clientId=1086338415&retailLoanProductId=30e415bb-a63d-4de7-b410-57d80654e0e0` (`clientId` строго с маленькой `c`).
+   * После перехода в операцию URL меняется на `/?page=retailLoanProductEarlyRepaymentTranchesOperation&clientId=1086338415&retailLoanProductId=30e415bb-a63d-4de7-b410-57d80654e0e0`.
+2. **Изоляция моков в тестах:**
+   * Конфиги WireMock нужны для живой разработки — в тестах файлы WireMock **не трогаем**, все переопределения делаем изолированно через `page.route(/\/v1\//, ...)`.
+   * **Важно:** Перехватываем только `/\/v1\//`, а **не** `'**/*'`, иначе тормозят и падают трейсы при загрузке статики `rsbuild`.
+3. **Заголовок `Content-Type: x-unknown` в WireMock:**
+   * WireMock отдаёт JSON с заголовком `x-unknown`. При перехвате через `route.fetch()` не проверяем `content-type`, а читаем тело через `await response.text()` и парсим через `try { JSON.parse(rawText) } catch {}`.
