@@ -1,12 +1,8 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 const DEFAULT_PRODUCT_URL =
-  '/?page=retailLoanProduct&ClientId=1086338415&retailLoanProductId=30a415bb-a63d-4de7-b410-57d80654e0e0';
+  '/?page=retailLoanProduct&clientId=1086338415&retailLoanProductId=30a415bb-a63d-4de7-b410-57d80654e0e0';
 const OPERATION_NAME = 'Регистрация ЧДП/ПДП';
-
-// Находит первый <input> сразу после заголовка поля (работает, даже если нет тега <label>)
-const getInputByTitle = (page: Page, title: string) =>
-  page.locator(`//*[normalize-space()="${title}"]/following::input[1]`);
 
 test.describe('КД: Регистрация ЧДП/ПДП', () => {
   test.beforeEach(async ({ page }) => {
@@ -32,15 +28,15 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
   });
 
   test('отображает основные параметры и блокирует выполнение при пустой форме', async ({ page }) => {
-    await expect(getInputByTitle(page, 'Дата досрочного погашения')).toBeVisible();
-    await expect(getInputByTitle(page, 'Основание операции')).toBeVisible();
-    await expect(getInputByTitle(page, 'Общая сумма досрочного погашения')).toBeVisible();
+    await expect(page.locator('input[name="earlyRepaymentDate"]')).toBeVisible();
+    await expect(page.locator('input[name="operationBasis"]')).toBeVisible();
+    await expect(page.getByText('Общая сумма досрочного погашения')).toBeVisible();
 
-    await expect(page.getByText('Выполнить', { exact: true })).toBeDisabled();
+    await expect(page.locator('button', { hasText: 'Выполнить' })).toBeDisabled();
   });
 
   test('показывает ошибку валидации при вводе некорректной даты ДП', async ({ page }) => {
-    const dateInput = getInputByTitle(page, 'Дата досрочного погашения');
+    const dateInput = page.locator('input[name="earlyRepaymentDate"]');
     await dateInput.fill('01.01.2020');
     await dateInput.blur();
 
@@ -49,15 +45,21 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
 
   test('успешно заполняет форму и регистрирует ЧДП/ПДП со счета регистра', async ({ page }) => {
     // 1. Заполняем основные параметры
-    await getInputByTitle(page, 'Дата досрочного погашения').fill('25.06.2023');
-    await getInputByTitle(page, 'Основание операции').fill('Заявление клиента');
-    await getInputByTitle(page, 'Общая сумма досрочного погашения').fill('1000');
+    await page.locator('input[name="earlyRepaymentDate"]').fill('25.06.2023');
+    await page.locator('input[name="operationBasis"]').fill('Заявление клиента');
+
+    // Находим третий инпут в блоке с текстом "Общая сумма досрочного погашения"
+    const amountInput = page
+      .locator('div', { hasText: /^Общая сумма досрочного погашения$/ })
+      .locator('..')
+      .locator('input');
+    await amountInput.fill('1000');
 
     // 2. Выбираем рублевый регистр в таблице
     await page.getByRole('row', { name: /47422_FL_Loan_Correction/i }).click();
 
     // 3. Нажимаем кнопку выполнения
-    const submitButton = page.getByText('Выполнить', { exact: true });
+    const submitButton = page.locator('button', { hasText: 'Выполнить' });
     await expect(submitButton).toBeEnabled();
     await submitButton.click();
 
