@@ -4,9 +4,8 @@ const DEFAULT_PRODUCT_URL =
   '/?page=retailLoanProduct&clientId=1086338415&retailLoanProductId=30a415bb-a63d-4de7-b410-57d80654e0e0';
 const OPERATION_NAME = 'Регистрация ЧДП/ПДП';
 
-// Хелпер: настраиваем "чистый" бэкенд без блокирующих заявок и с актуальными датами
-const setupCleanEarlyRepaymentMocks = async (page: Page) => {
-  // 1. Подменяем даты в профиле кредита на актуальные, чтобы пройти validateProductDates
+const setupCleanMocks = async (page: Page) => {
+  // 1. Подменяем только даты в профиле, чтобы можно было выбрать дату в 2026 году
   await page.route('**/v1/prodProfile/getLoanDetails', async (route) => {
     await route.fulfill({
       status: 200,
@@ -28,34 +27,13 @@ const setupCleanEarlyRepaymentMocks = async (page: Page) => {
     });
   });
 
-  // 2. Отдаем пустой список действующих заявок (в WireMock по умолчанию лежат CREATED и PROCESSING)
+  // 2. Отдаем пустой список действующих заявок (остальные ручки идут в WireMock как есть)
   await page.route('**/v1/earlyRepayment/getOrderList', async (route) => {
     await route.fulfill({
       status: 200,
       json: {
         metadata: {},
-        data: {
-          orders: [],
-        },
-      },
-    });
-  });
-
-  // 3. Мокаем остальные ручки ЧДП (требования, операции по счетам, регистрация заявки)
-  await page.route('**/v1/earlyRepayment/**', async (route) => {
-    const url = route.request().url();
-    // Не перебиваем getOrderList, он уже обработан выше
-    if (url.endsWith('/getOrderList')) {
-      return route.fallback();
-    }
-
-    await route.fulfill({
-      status: 200,
-      json: {
-        metadata: {},
-        data: {
-          applicationId: 'test-app-id-123',
-        },
+        data: { orders: [] },
       },
     });
   });
@@ -107,9 +85,9 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
   });
 
   test('показывает ошибку, если по договору есть неисполненные заявки (дефолтный мок WireMock)', async ({ page }) => {
-    // На дефолтном моке WireMock getOrderList возвращает заявки CREATED и PROCESSING
+    // Вводим дату внутри диапазона WireMock (до 29.11.2025), чтобы пройти валидацию поля и дойти до проверки заявок
     const dateInput = page.locator('input[name="earlyRepaymentDate"]');
-    await dateInput.fill('25.12.2026');
+    await dateInput.fill('15.11.2025');
     await dateInput.blur();
 
     await expect(page.getByText(/По договору есть неисполненные заявки/i)).toBeVisible();
@@ -117,14 +95,9 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
   });
 
   test('успешно заполняет форму и регистрирует ЧДП/ПДП со счета регистра', async ({ page }) => {
-    // Перенастраиваем моки для чистого прохода
-    await setupCleanEarlyRepaymentMocks(page);
+    await setupCleanMocks(page);
 
-    // Перезагружаем страницу, чтобы применился мок getLoanDetails
-    await page.reload();
-    await expect(page.getByRole('heading', { name: OPERATION_NAME })).toBeVisible();
-
-    // 1. Заполняем основные параметры
+    // Заполняем основные параметры (дата в пределах обновленного мока до 2028 года)
     const dateInput = page.locator('input[name="earlyRepaymentDate"]');
     await dateInput.fill('28.12.2026');
     await dateInput.blur();
@@ -135,16 +108,16 @@ test.describe('КД: Регистрация ЧДП/ПДП', () => {
     await amountInput.fill('1000');
     await amountInput.blur();
 
-    // 2. Выбираем рублевый регистр в таблице
+    // Выбираем рублевый регистр в таблице
     const registerRow = page.getByRole('row', { name: /47422_FL_Loan_Correction/i });
     await registerRow.locator('input[type="radio"]').click({ force: true });
 
-    // 3. Нажимаем кнопку выполнения
+    // Нажимаем кнопку выполнения
     const submitButton = page.locator('button', { hasText: 'Выполнить' });
     await expect(submitButton).toBeEnabled();
     await submitButton.click();
 
-    // 4. Проверяем возврат на карточку кредитного продукта
+    // Проверяем возврат на карточку кредитного продукта
     await expect(page.getByText('Информация о продукте')).toBeVisible();
   });
 });
